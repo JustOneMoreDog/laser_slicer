@@ -1,9 +1,8 @@
-# Byte-compiled / optimized / DLL files
 __pycache__/
-artifacts
-bkup
 venv
 output_slices/**/*
 !output_slices/.keep
 *.code-workspace
 .idea
+*.stl
+*.egg-info

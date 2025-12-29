@@ -1,79 +1,26 @@
 """
 MeshSlicer module for loading, orienting, and slicing 3D meshes.
 
-This module provides functionality to process STL files for laser slicing
-applications. It handles mesh geometry operations without rendering concerns.
+This module provides the core slicing functionality, including:
+- Abstract interfaces for mesh loading and orientation strategies
+- Concrete implementations for STL files and side-profile orientation
+- The main MeshSlicer orchestrator class
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Generator
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pyvista as pv
 
+from relief_slicer.models import CameraSettings, MeshSlice, SlicingBounds
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
-
-
-# =============================================================================
-# Data Transfer Objects (DTOs)
-# =============================================================================
-
-
-@dataclass(frozen=True)
-class SlicingBounds:
-    """
-    Immutable representation of the slicing axis boundaries.
-
-    Attributes:
-        y_min: The minimum Y-coordinate of the mesh bounds.
-        y_max: The maximum Y-coordinate of the mesh bounds.
-        total_depth: The total depth along the Y-axis (y_max - y_min).
-    """
-
-    y_min: float
-    y_max: float
-    total_depth: float
-
-
-@dataclass(frozen=True)
-class CameraSettings:
-    """
-    Immutable camera configuration for consistent SVG rendering.
-
-    These settings ensure all slices are rendered with identical viewport
-    dimensions, allowing proper alignment when merged.
-
-    Attributes:
-        width_mm: The viewport width in millimeters.
-        height_mm: The viewport height in millimeters.
-        parallel_scale: VTK parallel projection scale (half the view height).
-        center: The 3D center point of the mesh.
-    """
-
-    width_mm: float
-    height_mm: float
-    parallel_scale: float
-    center: NDArray[np.floating]
-
-
-@dataclass(frozen=True)
-class MeshSlice:
-    """
-    Represents a single slice extracted from the mesh.
-
-    Attributes:
-        index: The zero-based index of this slice in the sequence.
-        geometry: The PyVista PolyData geometry for this slice.
-    """
-
-    index: int
-    geometry: pv.PolyData
 
 
 # =============================================================================
@@ -472,12 +419,3 @@ class MeshSlicer:
             f"Y[{b[2]:.2f}, {b[3]:.2f}] "
             f"Z[{b[4]:.2f}, {b[5]:.2f}]"
         )
-
-
-# =============================================================================
-# Backwards Compatibility Alias
-# =============================================================================
-
-# For backwards compatibility, the old yield_slices method name is preserved
-# as an alias. Users should migrate to generate_slices.
-MeshSlicer.yield_slices = MeshSlicer.generate_slices  # type: ignore[attr-defined]
