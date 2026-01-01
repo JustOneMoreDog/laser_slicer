@@ -1,0 +1,18 @@
+# Models Directory
+#
+# Place all your models in this directory and optionally a per-model YAML configuration file.
+# 
+# The YAML override configuration filename should match your STL file (without .stl extension).
+#
+# Example: For "dragon.stl", create "dragon.yaml"
+#
+# Model configs override laser profile settings.
+# Only include the values you want to change.
+#
+# Example dragon.yaml:
+# ---
+# svg:
+#   kerf_mm: 0.25  # This model needs tighter tolerances
+#   min_polygon_area_px: 50  # Keep more detail
+#
+# slice_thickness_mm: 3.0  # Thinner slices for more detail

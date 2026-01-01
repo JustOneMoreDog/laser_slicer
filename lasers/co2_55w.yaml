@@ -1,0 +1,36 @@
+# CO2 55W Laser Configuration
+# These are the values I found to work best with my xTool P2S
+#
+# This is the default laser profile used by relief-slicer.
+# Copy this file to create profiles for other lasers.
+
+svg:
+  # Laser beam width in mm - determines kerf compensation
+  # CO2 lasers typically have 0.2-0.4mm kerf depending on focus and material
+  # Cut paths are expanded by kerf/2 so final pieces match design size
+  kerf_mm: 0.40
+
+  # Width of bridges connecting disconnected pieces to the frame
+  # Thicker = stronger but more visible after removal
+  bridge_thickness_mm: 1.25
+
+  # Width of the U-shaped alignment frame around each slice
+  border_frame_thickness_mm: 2.0
+
+  # Minimum polygon area (in pixels²) to keep
+  # Smaller polygons are filtered as noise
+  # At 16.25 px/mm: 100px² ≈ 0.38mm² (about 0.6mm square)
+  min_polygon_area_px: 100.0
+
+  # How far bridge endpoints extend past geometry edges (in pixels)
+  # Larger = more robust connections
+  bridge_overlap_px: 5.0
+
+  # SVG stroke width for cut/score paths (only for visual)
+  stroke_width: "0.5"
+
+# Default slice thickness (can be overridden per-model or via CLI)
+slice_thickness_mm: 4.0
+
+# Render resolution for depth maps
+render_resolution: 2048

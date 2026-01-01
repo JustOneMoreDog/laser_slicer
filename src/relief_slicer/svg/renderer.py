@@ -10,6 +10,7 @@ from __future__ import annotations
 import pyvista as pv
 import vtk
 from shapely.geometry import LineString
+from relief_slicer.models import CameraSettings
 
 
 class MeshRenderer:
@@ -30,6 +31,7 @@ class MeshRenderer:
         mesh: pv.PolyData,
         canvas_width: int,
         canvas_height: int,
+        camera_settings: CameraSettings,
     ) -> None:
         """
         Initialize the renderer with a mesh and canvas dimensions.
@@ -38,10 +40,12 @@ class MeshRenderer:
             mesh: The PyVista mesh to render.
             canvas_width: Output width in pixels.
             canvas_height: Output height in pixels.
+            camera_settings: Global camera settings for consistent scaling.
         """
         self._mesh = mesh
         self.width = canvas_width
         self.height = canvas_height
+        self._camera_settings = camera_settings
 
         self._plotter = pv.Plotter(
             off_screen=True,
@@ -54,7 +58,14 @@ class MeshRenderer:
         self._plotter.add_mesh(self._mesh, color="white")
         self._plotter.enable_parallel_projection()
         self._plotter.view_vector([0, -1, 0], viewup=[0, 0, 1])
-        self._plotter.reset_camera()
+
+        # Use global camera settings for consistent scaling
+        self._plotter.camera.parallel_scale = self._camera_settings.parallel_scale
+        self._plotter.camera.focal_point = self._camera_settings.center
+        cam_pos = self._camera_settings.center.copy()
+        cam_pos[1] -= 1000  # Move camera back along negative Y
+        self._plotter.camera.position = cam_pos
+
         self._plotter.render()
 
     def world_to_pixel(

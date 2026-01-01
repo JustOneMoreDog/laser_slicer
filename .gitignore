@@ -4,5 +4,8 @@ output_slices/**/*
 !output_slices/.keep
 *.code-workspace
 .idea
-*.stl
 *.egg-info
+debug
+# Model configs are user-specific (keep the directory but ignore contents)
+models/*
+!models/.keep

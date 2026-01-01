@@ -12,15 +12,13 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Generator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Optional
 
 import numpy as np
+from numpy.typing import NDArray
 import pyvista as pv
 
 from relief_slicer.models import CameraSettings, MeshSlice, SlicingBounds
-
-if TYPE_CHECKING:
-    from numpy.typing import NDArray
 
 
 # =============================================================================
@@ -84,7 +82,7 @@ class StlMeshLoader(MeshLoader):
     PolyData mesh suitable for slicing operations.
     """
 
-    def load(self, file_path: Path) -> pv.PolyData:
+    def load(self, filename: Path) -> pv.PolyData:
         """
         Load an STL file and validate its format.
 
@@ -98,10 +96,13 @@ class StlMeshLoader(MeshLoader):
             FileNotFoundError: If the file does not exist.
             TypeError: If the loaded file is not a PolyData mesh.
         """
-        if not file_path.exists():
-            raise FileNotFoundError(f"File not found: {file_path}")
+        model_path = Path(f"models/{filename}").resolve()
+        if not model_path.exists():
+            raise FileNotFoundError(
+                f"Model not found in models directory: '{model_path}'"
+            )
 
-        loaded_mesh = pv.read(file_path)
+        loaded_mesh = pv.read(model_path)
 
         if not isinstance(loaded_mesh, pv.PolyData):
             raise TypeError("Loaded file is not a PolyData mesh (STL).")
@@ -117,7 +118,7 @@ class SideProfileOrientation(MeshOrientationStrategy):
     around the Z-axis to align the side profile with the Y-axis.
     """
 
-    def orient(self, mesh: pv.PolyData) -> None:
+    def orient(self, mesh: pv.PolyData, rotation=-90) -> None:
         """
         Center and rotate the mesh for side-profile viewing.
 
@@ -132,7 +133,7 @@ class SideProfileOrientation(MeshOrientationStrategy):
         mesh.translate(center_offset, inplace=True)
 
         # Rotate to align side profile with Y-axis
-        mesh.rotate_z(-90, inplace=True)
+        mesh.rotate_z(rotation, inplace=True)
 
 
 class CameraSettingsCalculator:
@@ -209,11 +210,12 @@ class CameraSettingsCalculator:
         # VTK parallel scale is half the viewport height
         parallel_scale = view_height_mm / 2.0
 
+        # Center is always at origin since orientation centers the mesh
         return CameraSettings(
             width_mm=view_width_mm,
             height_mm=view_height_mm,
             parallel_scale=parallel_scale,
-            center=np.array(mesh.center),
+            center=np.array([0.0, 0.0, 0.0]),
         )
 
 
@@ -230,15 +232,19 @@ class MeshSlicer:
     specialized components for loading and orientation. It maintains
     the mesh state and provides slicing functionality.
 
+    Two slicing strategies are available:
+    - generate_slices(): Simple right-to-left slicing
+    - generate_slices_split(): Split-half strategy for maximum detail (default)
+
     Attributes:
         mesh: The currently loaded mesh, or None if no mesh is loaded.
 
     Example:
         >>> slicer = MeshSlicer()
         >>> slicer.load_mesh(Path("model.stl"))
-        >>> slicer.orient_mesh()
-        >>> for slice_data in slicer.generate_slices(slice_thickness=2.0):
-        ...     process_slice(slice_data)
+        >>> # Use split-half strategy (recommended for relief engraving)
+        >>> for mesh_slice in slicer.generate_slices_split(slice_thickness=2.5):
+        ...     process_slice(mesh_slice)
     """
 
     def __init__(
@@ -261,6 +267,7 @@ class MeshSlicer:
         self._orientation_strategy = orientation_strategy or SideProfileOrientation()
         self._camera_calculator = camera_calculator or CameraSettingsCalculator()
         self._mesh: pv.PolyData | None = None
+        self.slice_index = 0
 
     @property
     def mesh(self) -> pv.PolyData | None:
@@ -284,7 +291,61 @@ class MeshSlicer:
         self._mesh = self._loader.load(file_path)
         self._log_bounds("Mesh loaded")
 
-    def orient_mesh(self) -> None:
+    def set_mesh(self, mesh: pv.PolyData) -> None:
+        self._mesh = mesh
+
+    def slice_mesh_in_half(
+        self,
+        axis: str = "x",
+    ) -> tuple[pv.PolyData, pv.PolyData]:
+        """
+        Slice the mesh in half along a specified axis.
+
+        This method clips the mesh at its center along the given axis,
+        returning both halves. The original mesh is not modified.
+
+        Args:
+            axis: The axis to slice along ('x', 'y', or 'z'). Default is 'x'.
+
+        Returns:
+            A tuple of (negative_half, positive_half) PyVista PolyData meshes.
+            - negative_half: The portion on the negative side of the axis center.
+            - positive_half: The portion on the positive side of the axis center.
+
+        Raises:
+            ValueError: If no mesh has been loaded.
+            ValueError: If axis is not 'x', 'y', or 'z'.
+        """
+        if self._mesh is None:
+            raise ValueError("No mesh loaded.")
+
+        axis = axis.lower()
+        if axis not in ("x", "y", "z"):
+            raise ValueError(f"Invalid axis '{axis}'. Must be 'x', 'y', or 'z'.")
+
+        # Get the center point for the clip plane
+        center = self._mesh.center
+
+        # Define the normal vector based on axis
+        axis_index = {"x": 0, "y": 1, "z": 2}[axis]
+        normal = [0.0, 0.0, 0.0]
+        normal[axis_index] = 1.0
+
+        # Clip to get positive half (normal points toward kept geometry)
+        positive_half = self._mesh.clip(normal=normal, origin=center)
+
+        # Clip to get negative half (invert normal)
+        negative_normal = [0.0, 0.0, 0.0]
+        negative_normal[axis_index] = -1.0
+        negative_half = self._mesh.clip(normal=negative_normal, origin=center)
+
+        print(f"Mesh sliced in half along {axis.upper()}-axis")
+        print(f"  Negative half: {negative_half.n_points} points")
+        print(f"  Positive half: {positive_half.n_points} points")
+
+        return positive_half, negative_half
+
+    def orient_mesh(self, rotation: Optional[int] = None) -> None:
         """
         Apply the configured orientation strategy to the mesh.
 
@@ -294,7 +355,10 @@ class MeshSlicer:
         if self._mesh is None:
             raise ValueError("No mesh loaded.")
 
-        self._orientation_strategy.orient(self._mesh)
+        if rotation:
+            self._orientation_strategy.orient(self._mesh, rotation)
+        else:
+            self._orientation_strategy.orient(self._mesh)
         self._log_bounds("Mesh oriented")
 
     def get_slicing_bounds(self) -> SlicingBounds:
@@ -326,7 +390,7 @@ class MeshSlicer:
         slice_thickness: float,
     ) -> Generator[MeshSlice, None, None]:
         """
-        Generate mesh slices by clipping along the Y-axis.
+        Generate mesh slices by clipping along the Y-axis (right to left).
 
         This generator yields slices of the mesh, each representing a
         section of the specified thickness along the Y-axis. Empty slices
@@ -348,7 +412,6 @@ class MeshSlicer:
         mesh_bounds = self._mesh.bounds
 
         current_y = slicing_bounds.y_min
-        slice_index = 0
 
         while current_y < slicing_bounds.y_max:
             # Define clip box: [xmin, xmax, ymin, ymax, zmin, zmax]
@@ -367,10 +430,73 @@ class MeshSlicer:
 
             # Only yield non-empty slices
             if slice_geometry.n_points > 0:
-                yield MeshSlice(index=slice_index, geometry=slice_geometry)
+                yield MeshSlice(index=self.slice_index, geometry=slice_geometry)
 
             current_y += slice_thickness
-            slice_index += 1
+            self.slice_index += 1
+
+    def generate_slices_split(
+        self,
+        slice_thickness: float,
+        split_axis: str = "x",
+    ) -> Generator[tuple[MeshSlice, CameraSettings], None, None]:
+        """
+        Generate mesh slices using the split-half strategy for maximum detail.
+
+        This method cuts the mesh in half along the specified axis, then:
+        - Slices the first half from outside to center (rotation 90)
+        - Slices the second half from outside to center (rotation -90)
+
+        This ensures both sides of the model capture maximum surface detail
+        by always slicing from the exterior toward the interior.
+
+        Args:
+            slice_thickness: The thickness of each slice in mesh units.
+            split_axis: The axis to split the mesh along ('x', 'y', or 'z').
+                       Default is 'x'.
+
+        Yields:
+            Tuple of (MeshSlice, CameraSettings) for each slice.
+            The CameraSettings are calculated per-half for proper rendering.
+
+        Raises:
+            ValueError: If no mesh has been loaded.
+
+        Example:
+            >>> slicer = MeshSlicer()
+            >>> slicer.load_mesh(Path("model.stl"))
+            >>> for mesh_slice, camera_settings in slicer.generate_slices_split(2.5):
+            ...     process_slice(mesh_slice, camera_settings)
+        """
+        if self._mesh is None:
+            raise ValueError("No mesh loaded.")
+
+        # Store original mesh reference
+        original_mesh = self._mesh
+
+        # Split mesh in half
+        first_half, second_half = self.slice_mesh_in_half(axis=split_axis)
+
+        # Process first half (positive side, rotation 90 - slices left to right)
+        print("--- Processing First Half ---")
+        self._mesh = first_half
+        self._orientation_strategy.orient(self._mesh, rotation=90)
+        self._log_bounds("First half oriented")
+
+        for mesh_slice in self.generate_slices(slice_thickness):
+            yield mesh_slice
+
+        # Process second half (negative side, rotation -90 - slices right to left)
+        print("--- Processing Second Half ---")
+        self._mesh = second_half
+        self._orientation_strategy.orient(self._mesh, rotation=-90)
+        self._log_bounds("Second half oriented")
+
+        for mesh_slice in self.generate_slices(slice_thickness):
+            yield mesh_slice
+
+        # Restore original mesh
+        self._mesh = original_mesh
 
     def get_global_camera_settings(
         self,

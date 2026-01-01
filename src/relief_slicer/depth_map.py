@@ -13,6 +13,7 @@ import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 from PIL import Image
+from relief_slicer.models import CameraSettings
 
 
 class DepthMapRenderer:
@@ -28,7 +29,12 @@ class DepthMapRenderer:
         CLIP_BOTTOM_PERCENT: Percentage of depth range to clip from the bottom.
 
     Example:
-        >>> renderer = DepthMapRenderer(mesh, canvas_width=2048, canvas_height=2048)
+        >>> renderer = DepthMapRenderer(
+        ...     mesh=mesh,
+        ...     canvas_width=2048,
+        ...     canvas_height=2048,
+        ...     camera_settings=camera_settings,
+        ... )
         >>> renderer.save(Path("output/depth.png"))
         >>> mask = renderer.get_alpha_mask()
         >>> renderer.close()
@@ -42,6 +48,7 @@ class DepthMapRenderer:
         mesh: pv.PolyData,
         canvas_width: int,
         canvas_height: int,
+        camera_settings: CameraSettings,
     ) -> None:
         """
         Initialize the depth map renderer.
@@ -50,10 +57,13 @@ class DepthMapRenderer:
             mesh: The PyVista mesh to render.
             canvas_width: Output image width in pixels.
             canvas_height: Output image height in pixels.
+            camera_settings: Global camera settings for consistent scaling
+                             across multiple renders.
         """
         self._mesh = mesh
         self._width = canvas_width
         self._height = canvas_height
+        self._camera_settings = camera_settings
 
         self._plotter = pv.Plotter(
             off_screen=True,
@@ -67,7 +77,15 @@ class DepthMapRenderer:
         self._plotter.add_mesh(self._mesh, color="white", show_edges=False)
         self._plotter.enable_parallel_projection()
         self._plotter.view_vector([0, -1, 0], viewup=[0, 0, 1])
-        self._plotter.reset_camera()
+
+        # Use global camera settings for consistent scaling
+        self._plotter.camera.parallel_scale = self._camera_settings.parallel_scale
+        self._plotter.camera.focal_point = self._camera_settings.center
+        # Position camera along Y-axis, looking at the center
+        cam_pos = self._camera_settings.center.copy()
+        cam_pos[1] -= 1000  # Move camera back along negative Y
+        self._plotter.camera.position = cam_pos
+
         self._plotter.show(auto_close=False)
 
     def get_alpha_mask(self) -> NDArray[np.bool_]:

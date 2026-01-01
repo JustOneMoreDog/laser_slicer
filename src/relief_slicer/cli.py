@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 
 from relief_slicer import (
     ArtifactMerger,
@@ -20,6 +21,65 @@ from relief_slicer import (
     MeshSlicer,
     MeshToSvgConverter,
 )
+from relief_slicer.config import SlicerSettings, list_available_lasers
+
+
+def get_content_bounds_from_mask(
+    alpha_mask: NDArray[np.bool_],
+) -> tuple[int, int, int, int] | None:
+    """
+    Find the bounding box of non-zero content in an alpha mask.
+
+    Args:
+        alpha_mask: Boolean 2D array where True indicates content pixels.
+
+    Returns:
+        Tuple of (x_min, y_min, x_max, y_max) in pixels, or None if empty.
+    """
+    rows = np.any(alpha_mask, axis=1)
+    cols = np.any(alpha_mask, axis=0)
+
+    if not rows.any() or not cols.any():
+        return None
+
+    y_indices = np.where(rows)[0]
+    x_indices = np.where(cols)[0]
+
+    y_min, y_max = int(y_indices[0]), int(y_indices[-1])
+    x_min, x_max = int(x_indices[0]), int(x_indices[-1])
+
+    return (x_min, y_min, x_max, y_max)
+
+
+def compute_global_content_bounds(
+    masks: list[NDArray[np.bool_]],
+) -> tuple[int, int, int, int] | None:
+    """
+    Compute the union bounding box across all alpha masks.
+
+    Args:
+        masks: List of boolean alpha masks.
+
+    Returns:
+        Tuple of (x_min, y_min, x_max, y_max) encompassing all content,
+        or None if all masks are empty.
+    """
+    global_x_min, global_y_min = float("inf"), float("inf")
+    global_x_max, global_y_max = 0, 0
+
+    for mask in masks:
+        bounds = get_content_bounds_from_mask(mask)
+        if bounds is not None:
+            x_min, y_min, x_max, y_max = bounds
+            global_x_min = min(global_x_min, x_min)
+            global_y_min = min(global_y_min, y_min)
+            global_x_max = max(global_x_max, x_max)
+            global_y_max = max(global_y_max, y_max)
+
+    if global_x_min == float("inf"):
+        return None
+
+    return (int(global_x_min), int(global_y_min), int(global_x_max), int(global_y_max))
 
 
 @dataclass(frozen=True)
@@ -32,12 +92,20 @@ class SlicerConfig:
         slice_thickness_mm: Thickness of each slice in millimeters.
         output_dir: Directory for output files.
         resolution: Canvas resolution (width, height) in pixels.
+        material_width_mm: Width of the material in millimeters.
+        material_height_mm: Height of the material in millimeters.
+        laser_type: Laser profile name to load.
+        settings: Loaded slicer settings from YAML configs.
     """
 
     input_stl: Path
     slice_thickness_mm: float = 2.5
     output_dir: Path | None = None
     resolution: tuple[int, int] = (2048, 2048)
+    material_width_mm: float = 290.0
+    material_height_mm: float = 290.0
+    laser_type: str = "co2_55w"
+    settings: SlicerSettings | None = None
 
     @property
     def resolved_output_dir(self) -> Path:
@@ -72,8 +140,8 @@ def parse_args(argv: list[str] | None = None) -> SlicerConfig:
     parser.add_argument(
         "--slice-thickness",
         type=float,
-        default=2.5,
-        help="Thickness of each slice in millimeters (default: 2.5).",
+        default=4,
+        help="Thickness of each slice in millimeters (default: 4).",
     )
 
     parser.add_argument(
@@ -90,13 +158,56 @@ def parse_args(argv: list[str] | None = None) -> SlicerConfig:
         help="Canvas resolution in pixels, used for both width and height (default: 2048).",
     )
 
+    parser.add_argument(
+        "--material-width",
+        type=float,
+        default=300.0,
+        help="Width of the material in millimeters (default: 300).",
+    )
+
+    parser.add_argument(
+        "--material-height",
+        type=float,
+        default=300.0,
+        help="Height of the material in millimeters (default: 300).",
+    )
+
+    parser.add_argument(
+        "--laser-type",
+        type=str,
+        default="co2_55w",
+        help=(
+            "Laser profile to use (default: co2_55w). "
+            f"Available: {', '.join(list_available_lasers()) or 'none found'}"
+        ),
+    )
+
     args = parser.parse_args(argv)
+
+    # Load settings from YAML configs
+    model_name = args.input_stl.stem
+    settings, config_messages = SlicerSettings.load(
+        laser_type=args.laser_type,
+        model_name=model_name,
+    )
+
+    # Print config loading messages
+    for msg in config_messages:
+        print(f"[Config] {msg}")
+
+    # CLI args override config file values
+    slice_thickness = args.slice_thickness
+    resolution = args.resolution
 
     return SlicerConfig(
         input_stl=args.input_stl,
-        slice_thickness_mm=args.slice_thickness,
+        slice_thickness_mm=slice_thickness,
         output_dir=args.output_dir,
-        resolution=(args.resolution, args.resolution),
+        resolution=(resolution, resolution),
+        material_width_mm=args.material_width,
+        material_height_mm=args.material_height,
+        laser_type=args.laser_type,
+        settings=settings,
     )
 
 
@@ -124,38 +235,39 @@ def setup_output_directories(output_dir: Path) -> None:
     print(f"Initialized output directory: {output_dir}")
 
 
-def process_slice(
+def process_slice_depth_map(
     slice_index: int,
     slice_mesh,
     output_dir: Path,
     resolution: tuple[int, int],
-    pixel_per_mm: float,
-    merger: ArtifactMerger,
-) -> None:
+    camera_settings,
+) -> NDArray[np.bool_]:
     """
-    Process a single mesh slice, generating all output artifacts.
+    Process a single mesh slice, generating depth map and returning alpha mask.
+
+    This is pass 1 of the two-pass approach.
 
     Args:
         slice_index: Zero-based index of the slice.
         slice_mesh: The PyVista mesh geometry for this slice.
         output_dir: Base output directory.
         resolution: Canvas resolution (width, height).
-        pixel_per_mm: Pixels per millimeter conversion ratio.
-        merger: The artifact merger instance.
+        camera_settings: Global camera settings for consistent scaling.
+
+    Returns:
+        The alpha mask from the depth map rendering.
     """
-    print(f"Processing Slice {slice_index}...")
+    print(f"[Pass 1] Processing Slice {slice_index} - Depth Map...")
 
     canvas_width, canvas_height = resolution
     png_path = output_dir / "png" / f"engrave_{slice_index:03d}.png"
-    detail_path = output_dir / "svg_detail" / f"score_{slice_index:03d}.svg"
-    cutout_path = output_dir / "svg_cutout" / f"cut_{slice_index:03d}.svg"
-    merged_path = output_dir / "merged_slices" / f"slice_{slice_index:03d}.svg"
 
     # Generate depth map and get alpha mask
     depth_renderer = DepthMapRenderer(
         mesh=slice_mesh,
         canvas_width=canvas_width,
         canvas_height=canvas_height,
+        camera_settings=camera_settings,
     )
     try:
         depth_renderer.save(png_path)
@@ -163,16 +275,69 @@ def process_slice(
     finally:
         depth_renderer.close()
 
+    return alpha_mask
+
+
+def process_slice_svg(
+    slice_index: int,
+    slice_mesh,
+    alpha_mask: NDArray[np.bool_],
+    output_dir: Path,
+    resolution: tuple[int, int],
+    pixel_per_mm: float,
+    camera_settings,
+    merger: ArtifactMerger,
+    global_content_bounds_px: tuple[int, int, int, int] | None = None,
+    svg_config=None,
+) -> tuple[int, int, int, int] | None:
+    """
+    Process a single mesh slice, generating SVG files.
+
+    This is pass 2 of the two-pass approach.
+
+    Args:
+        slice_index: Zero-based index of the slice.
+        slice_mesh: The PyVista mesh geometry for this slice.
+        alpha_mask: Boolean mask from depth map rendering.
+        output_dir: Base output directory.
+        resolution: Canvas resolution (width, height).
+        pixel_per_mm: Pixels per millimeter conversion ratio.
+        camera_settings: Global camera settings for consistent scaling.
+        merger: The artifact merger instance.
+        global_content_bounds_px: Global content bounds for sizing the border frame width.
+        svg_config: Optional SvgConfig with laser/model settings.
+
+    Returns:
+        Per-slice content bounds (x_min, y_min, x_max, y_max) or None if empty.
+    """
+    print(f"[Pass 2] Processing Slice {slice_index} - SVGs...")
+
+    # Calculate per-slice bounds for frame height
+    slice_bounds_px = get_content_bounds_from_mask(alpha_mask)
+
+    canvas_width, canvas_height = resolution
+    png_path = output_dir / "png" / f"engrave_{slice_index:03d}.png"
+    detail_path = output_dir / "svg_detail" / f"score_{slice_index:03d}.svg"
+    cutout_path = output_dir / "svg_cutout" / f"cut_{slice_index:03d}.svg"
+    merged_path = output_dir / "merged_slices" / f"slice_{slice_index:03d}.svg"
+
     # Generate SVGs
     svg_converter = MeshToSvgConverter(
         mesh=slice_mesh,
         canvas_width=canvas_width,
         canvas_height=canvas_height,
         pixel_per_mm=pixel_per_mm,
+        camera_settings=camera_settings,
+        config=svg_config,
     )
     try:
         svg_converter.save_detail_svg(detail_path)
-        svg_converter.save_cutout_svg(cutout_path, alpha_mask)
+        svg_converter.save_cutout_svg(
+            cutout_path,
+            alpha_mask,
+            content_bounds_px=global_content_bounds_px,
+            slice_bounds_px=slice_bounds_px,
+        )
     finally:
         svg_converter.close()
 
@@ -184,10 +349,17 @@ def process_slice(
         output_path=merged_path,
     )
 
+    return slice_bounds_px
+
 
 def run(config: SlicerConfig) -> int:
     """
     Run the relief slicer with the given configuration.
+
+    Uses a two-pass approach:
+    1. Pass 1: Generate all depth maps and collect alpha masks
+    2. Calculate global content bounds from all masks
+    3. Pass 2: Generate SVGs with border frames sized to content bounds
 
     Args:
         config: The slicer configuration.
@@ -202,24 +374,12 @@ def run(config: SlicerConfig) -> int:
 
     canvas_width, canvas_height = config.resolution
 
-    # Load and orient mesh
+    # Load mesh
     slicer = MeshSlicer()
+    slicer.load_mesh(config.input_stl)
 
     try:
-        slicer.load_mesh(config.input_stl)
-        slicer.orient_mesh()
-
-        # Calculate slicing parameters
-        slicing_bounds = slicer.get_slicing_bounds()
-        estimated_slices = int(
-            np.ceil(slicing_bounds.total_depth / config.slice_thickness_mm)
-        )
-        print(
-            f"Model Depth: {slicing_bounds.total_depth:.2f}mm. "
-            f"Estimated Slices: {estimated_slices}"
-        )
-
-        # Get camera settings for consistent rendering
+        # Get camera settings from full mesh for consistent rendering
         camera_settings = slicer.get_global_camera_settings(
             canvas_width,
             canvas_height,
@@ -240,19 +400,65 @@ def run(config: SlicerConfig) -> int:
             height_px=canvas_height,
         )
 
-        # Process each slice
-        for mesh_slice in slicer.generate_slices(config.slice_thickness_mm):
-            process_slice(
+        # ========================================
+        # PASS 1: Generate depth maps, collect masks and slice data
+        # ========================================
+        print("\n--- Pass 1: Generating Depth Maps ---")
+        slice_data: list[tuple[int, object, NDArray[np.bool_]]] = []
+
+        for mesh_slice in slicer.generate_slices_split(config.slice_thickness_mm):
+            alpha_mask = process_slice_depth_map(
                 slice_index=mesh_slice.index,
                 slice_mesh=mesh_slice.geometry,
                 output_dir=output_dir,
                 resolution=config.resolution,
-                pixel_per_mm=pixel_per_mm,
-                merger=merger,
+                camera_settings=camera_settings,
             )
+            slice_data.append((mesh_slice.index, mesh_slice.geometry, alpha_mask))
 
-        print("--- Slicing Complete ---")
-        return 0
+        # ========================================
+        # Calculate global content bounds
+        # ========================================
+        print("\n--- Calculating Global Content Bounds ---")
+        all_masks = [data[2] for data in slice_data]
+        global_bounds = compute_global_content_bounds(all_masks)
+
+        if global_bounds:
+            x_min, y_min, x_max, y_max = global_bounds
+            content_width_px = x_max - x_min
+            content_height_px = y_max - y_min
+            content_width_mm = content_width_px / pixel_per_mm
+            content_height_mm = content_height_px / pixel_per_mm
+            print(f"Content bounds: ({x_min}, {y_min}) to ({x_max}, {y_max}) pixels")
+            print(f"Content size: {content_width_mm:.2f}mm x {content_height_mm:.2f}mm")
+        else:
+            print("Warning: No content found in any slice, using full canvas")
+
+        # ========================================
+        # PASS 2: Generate SVGs with sized border frames
+        # ========================================
+        print("\n--- Pass 2: Generating SVGs ---")
+
+        # Convert settings to SvgConfig for the converter
+        svg_config = config.settings.to_svg_config() if config.settings else None
+
+        slice_bounds_list: list[tuple[int, int, int, int] | None] = []
+        for slice_index, slice_mesh, alpha_mask in slice_data:
+            slice_bounds = process_slice_svg(
+                slice_index=slice_index,
+                slice_mesh=slice_mesh,
+                alpha_mask=alpha_mask,
+                output_dir=output_dir,
+                resolution=config.resolution,
+                pixel_per_mm=pixel_per_mm,
+                camera_settings=camera_settings,
+                merger=merger,
+                global_content_bounds_px=global_bounds,
+                svg_config=svg_config,
+            )
+            slice_bounds_list.append(slice_bounds)
+
+        print("\n--- Slicing Complete ---")
 
     except FileNotFoundError as e:
         print(f"ERROR: {e}")
@@ -263,6 +469,23 @@ def run(config: SlicerConfig) -> int:
 
         traceback.print_exc()
         return 1
+
+    # Final merge: combine all slices into a single SVG from source data
+    print("--- Creating Final Combined SVG ---")
+    final_svg_path = output_dir / f"{config.input_stl.stem}.svg"
+    merger.build_unified_svg(
+        png_dir=output_dir / "png",
+        cutout_dir=output_dir / "svg_cutout",
+        detail_dir=output_dir / "svg_detail",
+        output_path=final_svg_path,
+        material_width_mm=config.material_width_mm,
+        material_height_mm=config.material_height_mm,
+        padding_mm=1.0,
+        global_bounds_px=global_bounds,
+        slice_bounds_list=slice_bounds_list,
+    )
+
+    return 0
 
 
 def main() -> None:
