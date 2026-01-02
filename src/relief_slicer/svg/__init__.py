@@ -22,9 +22,7 @@ Example:
 """
 
 from relief_slicer.svg.converter import MeshToSvgConverter
-from relief_slicer.svg.types import SvgConfig
 
 __all__ = [
     "MeshToSvgConverter",
-    "SvgConfig",
 ]

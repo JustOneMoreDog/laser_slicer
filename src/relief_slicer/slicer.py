@@ -18,7 +18,7 @@ import numpy as np
 from numpy.typing import NDArray
 import pyvista as pv
 
-from relief_slicer.models import CameraSettings, MeshSlice, SlicingBounds
+from relief_slicer.dtypes import CameraSettings, MeshSlice, SlicingBounds
 
 
 # =============================================================================
@@ -145,7 +145,7 @@ class CameraSettingsCalculator:
     ensuring consistent rendering across all slices.
     """
 
-    DEFAULT_MARGIN: float = 1.05  # 5% margin around the mesh
+    DEFAULT_MARGIN: float = 1.25  # 25% margin to accommodate border frame
 
     def __init__(self, margin: float = DEFAULT_MARGIN) -> None:
         """
@@ -252,6 +252,7 @@ class MeshSlicer:
         loader: MeshLoader | None = None,
         orientation_strategy: MeshOrientationStrategy | None = None,
         camera_calculator: CameraSettingsCalculator | None = None,
+        camera_margin: float = 1.25,
     ) -> None:
         """
         Initialize the MeshSlicer with optional dependency injection.
@@ -262,10 +263,14 @@ class MeshSlicer:
                                   SideProfileOrientation.
             camera_calculator: The camera settings calculator. Defaults to
                                CameraSettingsCalculator with default margin.
+            camera_margin: Margin multiplier for camera viewport. 1.25 = 25%
+                          extra space around the model for frame/padding.
         """
         self._loader = loader or StlMeshLoader()
         self._orientation_strategy = orientation_strategy or SideProfileOrientation()
-        self._camera_calculator = camera_calculator or CameraSettingsCalculator()
+        self._camera_calculator = camera_calculator or CameraSettingsCalculator(
+            margin=camera_margin
+        )
         self._mesh: pv.PolyData | None = None
         self.slice_index = 0
 

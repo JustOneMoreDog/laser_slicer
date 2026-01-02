@@ -10,7 +10,7 @@ from __future__ import annotations
 import pyvista as pv
 import vtk
 from shapely.geometry import LineString
-from relief_slicer.models import CameraSettings
+from relief_slicer.dtypes import CameraSettings
 
 
 class MeshRenderer:

@@ -13,7 +13,7 @@ import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 from PIL import Image
-from relief_slicer.models import CameraSettings
+from relief_slicer.dtypes import CameraSettings
 
 
 class DepthMapRenderer:

@@ -16,13 +16,15 @@ Example:
     ...     process_slice(slice_data)
 """
 
+from relief_slicer.config import SvgSettings
 from relief_slicer.depth_map import DepthMapRenderer
-from relief_slicer.merger import ArtifactMerger
-from relief_slicer.models import (
+from relief_slicer.dtypes import (
     CameraSettings,
+    CanvasDimensions,
     MeshSlice,
     SlicingBounds,
 )
+from relief_slicer.merger import ArtifactMerger
 from relief_slicer.slicer import (
     CameraSettingsCalculator,
     MeshLoader,
@@ -31,16 +33,17 @@ from relief_slicer.slicer import (
     SideProfileOrientation,
     StlMeshLoader,
 )
-from relief_slicer.svg import MeshToSvgConverter, SvgConfig
+from relief_slicer.svg import MeshToSvgConverter
 
 __version__ = "0.1.0"
 
 __all__ = [
     # Data Types
     "CameraSettings",
+    "CanvasDimensions",
     "MeshSlice",
     "SlicingBounds",
-    "SvgConfig",
+    "SvgSettings",
     # Interfaces (ABCs)
     "MeshLoader",
     "MeshOrientationStrategy",

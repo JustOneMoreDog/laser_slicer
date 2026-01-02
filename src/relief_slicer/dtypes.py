@@ -1,5 +1,5 @@
 """
-Core data types for the laser_slicer package.
+Core data types for the relief_slicer package.
 
 These dataclasses serve as Data Transfer Objects (DTOs) providing
 structured, type-safe containers for passing data between components.
@@ -9,13 +9,10 @@ All types are immutable (frozen) to prevent accidental modification.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import numpy as np
 import pyvista as pv
-
-if TYPE_CHECKING:
-    from numpy.typing import NDArray
+from numpy.typing import NDArray
 
 
 @dataclass(frozen=True)
@@ -67,3 +64,19 @@ class MeshSlice:
 
     index: int
     geometry: pv.PolyData
+
+
+@dataclass(frozen=True)
+class CanvasDimensions:
+    """
+    Canvas dimensions in both pixels and derived measurements.
+
+    Attributes:
+        width_px: Canvas width in pixels.
+        height_px: Canvas height in pixels.
+        pixel_per_mm: Conversion ratio from millimeters to pixels.
+    """
+
+    width_px: int
+    height_px: int
+    pixel_per_mm: float

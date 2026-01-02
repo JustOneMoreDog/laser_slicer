@@ -13,13 +13,13 @@ import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 from shapely.geometry import box
-from shapely.ops import linemerge
-from relief_slicer.models import CameraSettings
+from shapely.ops import linemerge, unary_union
+from relief_slicer.config import SvgSettings
+from relief_slicer.dtypes import CameraSettings
 
 from relief_slicer.svg.bridge_generator import BridgeGenerator
 from relief_slicer.svg.contour import ContourTracer
 from relief_slicer.svg.renderer import MeshRenderer
-from relief_slicer.svg.types import SvgConfig
 from relief_slicer.svg.writer import SvgWriter
 
 
@@ -53,7 +53,7 @@ class MeshToSvgConverter:
         canvas_height: int,
         pixel_per_mm: float,
         camera_settings: CameraSettings,
-        config: SvgConfig | None = None,
+        config: SvgSettings | None = None,
     ) -> None:
         """
         Initialize the mesh-to-SVG converter.
@@ -66,7 +66,7 @@ class MeshToSvgConverter:
             camera_settings: Global camera settings for consistent scaling.
             config: Optional configuration overrides. Uses defaults if None.
         """
-        self._config = config or SvgConfig()
+        self._config = config or SvgSettings()
         self._width = canvas_width
         self._height = canvas_height
         self._pixel_per_mm = pixel_per_mm
@@ -110,23 +110,24 @@ class MeshToSvgConverter:
 
     def _create_border_frame(
         self,
-        frame_thickness_mm: float = 2.0,
         content_bounds_px: tuple[int, int, int, int] | None = None,
         slice_bounds_px: tuple[int, int, int, int] | None = None,
     ) -> list:
         """
-        Create a U-shaped border frame along left, bottom, and right edges.
+        Create a border frame with left/right/bottom thickness and top cut line.
 
-        This frame acts as an alignment reference that the bridge generator
-        will automatically connect to, ensuring all islands are properly
-        aligned to the canvas edges.
+        The frame includes:
+        - Left pillar (full thickness)
+        - Right pillar (full thickness)
+        - Bottom bar (full thickness)
+        - Top bar (very thin - creates cut line to separate from material)
+        - Peg holes in bottom corners for alignment
 
         The frame uses the global content bounds for width (ensuring all slices
         have consistent width for alignment) but uses the per-slice bounds
         for height (minimizing material usage per slice).
 
         Args:
-            frame_thickness_mm: Width of the frame in millimeters. Default 2mm.
             content_bounds_px: Optional global (x_min, y_min, x_max, y_max) bounds in pixels.
                               Used for the frame's X (width) bounds.
                               If None, uses the full canvas dimensions.
@@ -135,75 +136,125 @@ class MeshToSvgConverter:
                             If None, falls back to content_bounds_px or full canvas.
 
         Returns:
-            List of Shapely Polygon objects representing the frame segments.
+            List of Shapely Polygon objects representing the frame.
         """
-        frame_thickness_px = frame_thickness_mm * self._pixel_per_mm
-        static_padding_mm = 5.0  # Extra padding around content
-        static_padding_px = static_padding_mm * self._pixel_per_mm
-        padding = frame_thickness_px + static_padding_px
+        frame_thickness_px = self._config.border_frame_thickness_mm * self._pixel_per_mm
+        static_padding_px = self._config.static_padding_mm * self._pixel_per_mm
+        svg_edge_inset_px = self._config.svg_edge_inset_px
+        peg_hole_size_px = self._config.peg_hole_size_mm * self._pixel_per_mm
+        kerf_px = self._config.kerf_mm * self._pixel_per_mm
+
+        # Total padding from content to frame outer edge:
+        # - frame_thickness: the frame itself
+        # - static_padding: gap between content and frame inner edge
+        # - kerf/2: compensation for buffer() expansion applied later
+        padding = frame_thickness_px + static_padding_px + (kerf_px / 2)
 
         # Determine frame width bounds (from global content bounds)
         if content_bounds_px is not None:
             x_min_global, _, x_max_global, y_max_global = content_bounds_px
-            x_min = max(0, x_min_global - padding)
-            x_max = min(self._width, x_max_global + padding)
+            frame_x_min = max(svg_edge_inset_px, x_min_global - padding)
+            frame_x_max = min(self._width - svg_edge_inset_px, x_max_global + padding)
             # Bottom (y_max) always uses global bounds for alignment
-            y_max = min(self._height, y_max_global + padding)
+            frame_y_max = min(self._height - svg_edge_inset_px, y_max_global + padding)
         else:
-            x_min, x_max = 0, self._width
-            y_max = self._height
+            frame_x_min = svg_edge_inset_px
+            frame_x_max = self._width - svg_edge_inset_px
+            frame_y_max = self._height - svg_edge_inset_px
 
         # Determine frame top (y_min) from per-slice bounds
-        # The bottom stays aligned, only the top is chopped per-slice
+        # The bottom stays aligned, only the top is adjusted per-slice
         if slice_bounds_px is not None:
             _, y_min_slice, _, _ = slice_bounds_px
-            y_min = max(0, y_min_slice - padding)
+            frame_y_min = max(svg_edge_inset_px, y_min_slice - padding)
         elif content_bounds_px is not None:
             _, y_min_global, _, _ = content_bounds_px
-            y_min = max(0, y_min_global - padding)
+            frame_y_min = max(svg_edge_inset_px, y_min_global - padding)
         else:
-            y_min = 0
+            frame_y_min = svg_edge_inset_px
 
-        # Left edge: from top to bottom
-        left_frame = box(
-            x_min,  # x_min
-            y_min,  # y_min
-            x_min + frame_thickness_px,  # x_max
-            y_max,  # y_max
+        # Create the frame pieces
+        # Left pillar: from top to bottom
+        left = box(
+            frame_x_min,
+            frame_y_min,
+            frame_x_min + frame_thickness_px,
+            frame_y_max,
         )
 
-        # Bottom edge: from left to right
-        bottom_frame = box(
-            x_min,  # x_min
-            y_max - frame_thickness_px,  # y_min
-            x_max,  # x_max
-            y_max,  # y_max
+        # Right pillar: from top to bottom
+        right = box(
+            frame_x_max - frame_thickness_px,
+            frame_y_min,
+            frame_x_max,
+            frame_y_max,
         )
 
-        # Right edge: from top to bottom
-        right_frame = box(
-            x_max - frame_thickness_px,  # x_min
-            y_min,  # y_min
-            x_max,  # x_max
-            y_max,  # y_max
+        # Bottom bar: from left to right
+        bottom = box(
+            frame_x_min,
+            frame_y_max - frame_thickness_px,
+            frame_x_max,
+            frame_y_max,
         )
 
-        return [left_frame, bottom_frame, right_frame]
+        # Top bar: full thickness like other sides (simpler, bridges can attach here)
+        top = box(
+            frame_x_min,
+            frame_y_min,
+            frame_x_max,
+            frame_y_min + frame_thickness_px,
+        )
+
+        # Union all pieces together
+        frame = unary_union([left, right, bottom, top])
+
+        # Create peg holes in bottom corners (if size > 0)
+        if peg_hole_size_px > 0:
+            # Bottom-left peg hole (centered in the corner)
+            peg_left_center_x = frame_x_min + frame_thickness_px / 2
+            peg_left_center_y = frame_y_max - frame_thickness_px / 2
+            peg_hole_left = box(
+                peg_left_center_x - peg_hole_size_px / 2,
+                peg_left_center_y - peg_hole_size_px / 2,
+                peg_left_center_x + peg_hole_size_px / 2,
+                peg_left_center_y + peg_hole_size_px / 2,
+            )
+
+            # Bottom-right peg hole (centered in the corner)
+            peg_right_center_x = frame_x_max - frame_thickness_px / 2
+            peg_right_center_y = frame_y_max - frame_thickness_px / 2
+            peg_hole_right = box(
+                peg_right_center_x - peg_hole_size_px / 2,
+                peg_right_center_y - peg_hole_size_px / 2,
+                peg_right_center_x + peg_hole_size_px / 2,
+                peg_right_center_y + peg_hole_size_px / 2,
+            )
+
+            # Subtract peg holes from frame
+            frame = frame.difference(peg_hole_left).difference(peg_hole_right)
+
+        # Return as list (may be single Polygon or MultiPolygon)
+        if frame.is_empty:
+            return []
+        if hasattr(frame, "geoms"):
+            return list(frame.geoms)
+        return [frame]
 
     def save_cutout_svg(
         self,
         filepath: str | Path,
         alpha_mask: NDArray[np.bool_],
-        frame_thickness_mm: float = 2.0,
         content_bounds_px: tuple[int, int, int, int] | None = None,
         slice_bounds_px: tuple[int, int, int, int] | None = None,
     ) -> None:
         """
         Save cutout path as an SVG with border frame alignment.
 
-        Creates a U-shaped frame along the left, bottom, and right edges
-        of the canvas. The bridge generator automatically connects all
-        islands to this frame, providing reliable alignment.
+        Creates a frame with left/right/bottom thickness and a top cut line.
+        The bridge generator automatically connects all islands to this frame,
+        providing reliable alignment. Peg holes in bottom corners allow for
+        alignment pegs.
 
         The frame uses global content bounds for width (consistent across all
         slices for alignment) and per-slice bounds for height (minimizing
@@ -212,7 +263,6 @@ class MeshToSvgConverter:
         Args:
             filepath: Output file path for the SVG.
             alpha_mask: Boolean mask from depth map rendering.
-            frame_thickness_mm: Width of the border frame in mm. Default 2mm.
             content_bounds_px: Optional global (x_min, y_min, x_max, y_max) bounds
                               in pixels for sizing the frame width. If None, uses full canvas.
             slice_bounds_px: Optional per-slice (x_min, y_min, x_max, y_max) bounds
@@ -232,9 +282,7 @@ class MeshToSvgConverter:
         ]
 
         # Create the border frame
-        frame_polygons = self._create_border_frame(
-            frame_thickness_mm, content_bounds_px, slice_bounds_px
-        )
+        frame_polygons = self._create_border_frame(content_bounds_px, slice_bounds_px)
 
         # Combine content polygons with frame polygons
         # The bridge generator will automatically connect everything

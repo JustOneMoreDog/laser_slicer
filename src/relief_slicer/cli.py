@@ -305,7 +305,7 @@ def process_slice_svg(
         camera_settings: Global camera settings for consistent scaling.
         merger: The artifact merger instance.
         global_content_bounds_px: Global content bounds for sizing the border frame width.
-        svg_config: Optional SvgConfig with laser/model settings.
+        svg_config: Optional SvgSettings with laser/model settings.
 
     Returns:
         Per-slice content bounds (x_min, y_min, x_max, y_max) or None if empty.
@@ -374,8 +374,9 @@ def run(config: SlicerConfig) -> int:
 
     canvas_width, canvas_height = config.resolution
 
-    # Load mesh
-    slicer = MeshSlicer()
+    # Load mesh with camera margin from config
+    camera_margin = config.settings.camera_margin if config.settings else 1.25
+    slicer = MeshSlicer(camera_margin=camera_margin)
     slicer.load_mesh(config.input_stl)
 
     try:
@@ -439,8 +440,8 @@ def run(config: SlicerConfig) -> int:
         # ========================================
         print("\n--- Pass 2: Generating SVGs ---")
 
-        # Convert settings to SvgConfig for the converter
-        svg_config = config.settings.to_svg_config() if config.settings else None
+        # Get SvgSettings directly from loaded config
+        svg_config = config.settings.svg if config.settings else None
 
         slice_bounds_list: list[tuple[int, int, int, int] | None] = []
         for slice_index, slice_mesh, alpha_mask in slice_data:

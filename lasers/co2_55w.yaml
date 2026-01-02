@@ -15,7 +15,19 @@ svg:
   bridge_thickness_mm: 1.25
 
   # Width of the U-shaped alignment frame around each slice
-  border_frame_thickness_mm: 2.0
+  # Should be at least 2x peg_hole_size_mm for structural integrity
+  border_frame_thickness_mm: 6.0
+
+  # Extra padding around content within the frame (in mm)
+  static_padding_mm: 5.0
+
+  # Pixels to inset the frame from the SVG canvas edges
+  # Prevents the frame from touching the SVG boundary
+  svg_edge_inset_px: 5.0
+
+  # Size of square alignment peg holes in bottom corners of frame (in mm)
+  # Set to 0 to disable peg holes
+  peg_hole_size_mm: 3.0
 
   # Minimum polygon area (in pixels²) to keep
   # Smaller polygons are filtered as noise
@@ -34,3 +46,7 @@ slice_thickness_mm: 4.0
 
 # Render resolution for depth maps
 render_resolution: 2048
+
+# Camera margin multiplier - extra space around model for border frame
+# 1.25 = 25% extra space. Increase if content clips into frame.
+camera_margin: 1.25

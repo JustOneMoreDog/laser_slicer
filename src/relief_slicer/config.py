@@ -56,9 +56,27 @@ class SvgSettings(BaseModel):
     )
 
     border_frame_thickness_mm: float = Field(
-        default=2.0,
-        ge=0.5,
+        default=6.0,
+        ge=1.0,
         description="Width of the U-shaped border frame for alignment.",
+    )
+
+    static_padding_mm: float = Field(
+        default=3.0,
+        ge=0,
+        description="Extra padding around content within the frame.",
+    )
+
+    svg_edge_inset_px: float = Field(
+        default=5.0,
+        ge=1,
+        description="Pixels to inset the frame from the SVG canvas edges.",
+    )
+
+    peg_hole_size_mm: float = Field(
+        default=3.0,
+        ge=1,
+        description="Size of square alignment peg holes in bottom corners of frame.",
     )
 
     min_polygon_area_px: float = Field(
@@ -108,6 +126,15 @@ class SlicerSettings(BaseModel):
         default=2048,
         ge=256,
         description="Canvas resolution in pixels (used for width and height).",
+    )
+
+    camera_margin: float = Field(
+        default=1.25,
+        ge=1.0,
+        description=(
+            "Margin multiplier for camera viewport. 1.25 = 25% extra space "
+            "around the model to accommodate the border frame and padding."
+        ),
     )
 
     # Metadata about loaded config (not from YAML)
@@ -184,26 +211,6 @@ class SlicerSettings(BaseModel):
                 default_flow_style=False,
                 sort_keys=False,
             )
-
-    def to_svg_config(self):
-        """
-        Convert to the legacy SvgConfig dataclass for compatibility.
-
-        This bridges the new Pydantic config with existing code.
-
-        Returns:
-            SvgConfig instance with values from this settings object.
-        """
-        from relief_slicer.svg.types import SvgConfig
-
-        return SvgConfig(
-            bridge_thickness_mm=self.svg.bridge_thickness_mm,
-            border_frame_thickness_mm=self.svg.border_frame_thickness_mm,
-            min_polygon_area_px=self.svg.min_polygon_area_px,
-            bridge_overlap_px=self.svg.bridge_overlap_px,
-            kerf_mm=self.svg.kerf_mm,
-            stroke_width=self.svg.stroke_width,
-        )
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
