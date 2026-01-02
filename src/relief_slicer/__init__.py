@@ -8,30 +8,24 @@ This package provides functionality to:
 - Create depth maps for relief carving
 
 Example:
-    >>> from relief_slicer import MeshSlicer, CameraSettings
-    >>> slicer = MeshSlicer()
+    >>> from relief_slicer.slicer import get_slicer, CameraSettings
+    >>> slicer = get_slicer("split-half")
     >>> slicer.load_mesh("model.stl")
-    >>> slicer.orient_mesh()
-    >>> for slice_data in slicer.generate_slices(slice_thickness=2.0):
-    ...     process_slice(slice_data)
+    >>> for mesh_slice in slicer.generate_slices(slice_thickness=2.0):
+    ...     process_slice(mesh_slice)
 """
 
 from relief_slicer.config import SvgSettings
 from relief_slicer.depth_map import DepthMapRenderer
-from relief_slicer.dtypes import (
-    CameraSettings,
-    CanvasDimensions,
-    MeshSlice,
-    SlicingBounds,
-)
 from relief_slicer.merger import ArtifactMerger
 from relief_slicer.slicer import (
-    CameraSettingsCalculator,
-    MeshLoader,
-    MeshOrientationStrategy,
+    CameraSettings,
+    MeshSlice,
     MeshSlicer,
-    SideProfileOrientation,
-    StlMeshLoader,
+    RightToLeftSlicer,
+    SplitHalfSlicer,
+    get_slicer,
+    list_strategies,
 )
 from relief_slicer.svg import MeshToSvgConverter
 
@@ -40,19 +34,17 @@ __version__ = "0.1.0"
 __all__ = [
     # Data Types
     "CameraSettings",
-    "CanvasDimensions",
     "MeshSlice",
-    "SlicingBounds",
     "SvgSettings",
-    # Interfaces (ABCs)
-    "MeshLoader",
-    "MeshOrientationStrategy",
-    # Concrete Implementations
-    "ArtifactMerger",
-    "CameraSettingsCalculator",
-    "DepthMapRenderer",
+    # Slicer Classes
     "MeshSlicer",
+    "RightToLeftSlicer",
+    "SplitHalfSlicer",
+    # Slicer Factory
+    "get_slicer",
+    "list_strategies",
+    # Other Components
+    "ArtifactMerger",
+    "DepthMapRenderer",
     "MeshToSvgConverter",
-    "SideProfileOrientation",
-    "StlMeshLoader",
 ]

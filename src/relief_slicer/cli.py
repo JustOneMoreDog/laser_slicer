@@ -15,13 +15,9 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from relief_slicer import (
-    ArtifactMerger,
-    DepthMapRenderer,
-    MeshSlicer,
-    MeshToSvgConverter,
-)
+from relief_slicer import ArtifactMerger, DepthMapRenderer, MeshToSvgConverter
 from relief_slicer.config import SlicerSettings, list_available_lasers
+from relief_slicer.slicer import get_slicer, list_strategies
 
 
 def get_content_bounds_from_mask(
@@ -105,6 +101,7 @@ class SlicerConfig:
     material_width_mm: float = 290.0
     material_height_mm: float = 290.0
     laser_type: str = "co2_55w"
+    slicing_strategy: str = "split-half"
     settings: SlicerSettings | None = None
 
     @property
@@ -182,6 +179,17 @@ def parse_args(argv: list[str] | None = None) -> SlicerConfig:
         ),
     )
 
+    parser.add_argument(
+        "--slicing-strategy",
+        type=str,
+        default="split-half",
+        choices=list_strategies(),
+        help=(
+            "Slicing strategy to use (default: split-half). "
+            f"Available: {', '.join(list_strategies())}"
+        ),
+    )
+
     args = parser.parse_args(argv)
 
     # Load settings from YAML configs
@@ -207,6 +215,7 @@ def parse_args(argv: list[str] | None = None) -> SlicerConfig:
         material_width_mm=args.material_width,
         material_height_mm=args.material_height,
         laser_type=args.laser_type,
+        slicing_strategy=args.slicing_strategy,
         settings=settings,
     )
 
@@ -376,7 +385,7 @@ def run(config: SlicerConfig) -> int:
 
     # Load mesh with camera margin from config
     camera_margin = config.settings.camera_margin if config.settings else 1.25
-    slicer = MeshSlicer(camera_margin=camera_margin)
+    slicer = get_slicer(strategy=config.slicing_strategy, camera_margin=camera_margin)
     slicer.load_mesh(config.input_stl)
 
     try:
@@ -407,7 +416,7 @@ def run(config: SlicerConfig) -> int:
         print("\n--- Pass 1: Generating Depth Maps ---")
         slice_data: list[tuple[int, object, NDArray[np.bool_]]] = []
 
-        for mesh_slice in slicer.generate_slices_split(config.slice_thickness_mm):
+        for mesh_slice in slicer.generate_slices(config.slice_thickness_mm):
             alpha_mask = process_slice_depth_map(
                 slice_index=mesh_slice.index,
                 slice_mesh=mesh_slice.geometry,

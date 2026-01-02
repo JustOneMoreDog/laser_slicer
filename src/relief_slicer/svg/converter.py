@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 from shapely.geometry import box
 from shapely.ops import linemerge, unary_union
 from relief_slicer.config import SvgSettings
-from relief_slicer.dtypes import CameraSettings
+from relief_slicer.slicer import CameraSettings
 
 from relief_slicer.svg.bridge_generator import BridgeGenerator
 from relief_slicer.svg.contour import ContourTracer
@@ -141,8 +141,10 @@ class MeshToSvgConverter:
         frame_thickness_px = self._config.border_frame_thickness_mm * self._pixel_per_mm
         static_padding_px = self._config.static_padding_mm * self._pixel_per_mm
         svg_edge_inset_px = self._config.svg_edge_inset_px
-        peg_hole_size_px = self._config.peg_hole_size_mm * self._pixel_per_mm
         kerf_px = self._config.kerf_mm * self._pixel_per_mm
+        peg_hole_size_px = (
+            self._config.peg_hole_size_mm * self._pixel_per_mm
+        ) + kerf_px
 
         # Total padding from content to frame outer edge:
         # - frame_thickness: the frame itself

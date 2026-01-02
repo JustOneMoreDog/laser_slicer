@@ -100,19 +100,13 @@ Each SVG contains three layers:
 - **Score lines** — for surface detail
 - **Cut path** — for cutting out the slice shape
 
-## Lightburn Workflow
-
-1. Open `merged_slices/slice_XXX.svg` in Lightburn
-2. Configure each layer:
+## xTool P2S 55W CO2 Settings
 
 | Layer | Type | Speed | Power | Notes |
 |-------|------|-------|-------|-------|
-| Grayscale | Image | TBD | TBD | *Placeholder for xTool P2S 55W settings* |
-| Score | Line | TBD | TBD | *Placeholder* |
-| Cut | Line | TBD | TBD | *Placeholder* |
-
-3. Repeat for each slice
-4. Stack and glue the finished pieces
+| Grayscale | Image | 400 | 80 | In Device Settings -> Device Settings set minimum power to 10% |
+| Score | Line | 20 | 100 | This will add a lot of detail to the depth map |
+| Cut | Line | 27 | 60 | 2 passes |
 
 ## License
 
