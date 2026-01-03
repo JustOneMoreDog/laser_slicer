@@ -6,6 +6,7 @@ This package provides functionality to:
 - Slice meshes into layers along a specified axis
 - Generate SVG outputs for laser cutting/engraving
 - Create depth maps for relief carving
+- Pack slices efficiently onto material sheets
 
 Example:
     >>> from relief_slicer.slicer import get_slicer, CameraSettings
@@ -17,7 +18,14 @@ Example:
 
 from relief_slicer.config import SvgSettings
 from relief_slicer.depth_map import DepthMapRenderer
-from relief_slicer.merger import ArtifactMerger
+from relief_slicer.packer import (
+    PackedSheet,
+    PackedSlice,
+    SliceData,
+    SlicePacker,
+    build_sheet_svg,
+    save_sheet_svg,
+)
 from relief_slicer.slicer import (
     CameraSettings,
     MeshSlice,
@@ -35,6 +43,9 @@ __all__ = [
     # Data Types
     "CameraSettings",
     "MeshSlice",
+    "SliceData",
+    "PackedSlice",
+    "PackedSheet",
     "SvgSettings",
     # Slicer Classes
     "MeshSlicer",
@@ -43,8 +54,11 @@ __all__ = [
     # Slicer Factory
     "get_slicer",
     "list_strategies",
+    # Packer Components
+    "SlicePacker",
+    "build_sheet_svg",
+    "save_sheet_svg",
     # Other Components
-    "ArtifactMerger",
     "DepthMapRenderer",
     "MeshToSvgConverter",
 ]

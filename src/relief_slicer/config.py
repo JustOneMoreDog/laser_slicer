@@ -105,6 +105,12 @@ class SvgSettings(BaseModel):
         description="SVG stroke width for paths (as string for SVG compatibility).",
     )
 
+    slice_padding_mm: float = Field(
+        default=1.0,
+        ge=0,
+        description="Padding between slices when packing into material sheets.",
+    )
+
 
 class SlicerSettings(BaseModel):
     """

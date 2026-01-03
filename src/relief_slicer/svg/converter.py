@@ -89,6 +89,24 @@ class MeshToSvgConverter:
             stroke_width=self._config.stroke_width,
         )
 
+    def get_detail_paths(self) -> list[str]:
+        """
+        Get silhouette detail lines as SVG path 'd' attribute strings.
+
+        Extracts visible edge lines from the mesh and returns them
+        as path data strings suitable for embedding in SVG.
+
+        Returns:
+            List of SVG path 'd' attribute strings.
+        """
+        raw_lines = self._renderer.extract_silhouette_lines()
+
+        if not raw_lines:
+            return []
+
+        merged_geometry = linemerge(raw_lines)
+        return self._writer.geometry_to_paths(merged_geometry)
+
     def save_detail_svg(self, filepath: str | Path) -> None:
         """
         Save silhouette detail lines as an SVG.
@@ -242,6 +260,58 @@ class MeshToSvgConverter:
         if hasattr(frame, "geoms"):
             return list(frame.geoms)
         return [frame]
+
+    def get_cutout_paths(
+        self,
+        alpha_mask: NDArray[np.bool_],
+        content_bounds_px: tuple[int, int, int, int] | None = None,
+        slice_bounds_px: tuple[int, int, int, int] | None = None,
+    ) -> list[str]:
+        """
+        Get cutout path as SVG path 'd' attribute strings.
+
+        Creates a frame with left/right/bottom thickness and a top cut line.
+        The bridge generator automatically connects all islands to this frame.
+
+        Args:
+            alpha_mask: Boolean mask from depth map rendering.
+            content_bounds_px: Optional global (x_min, y_min, x_max, y_max) bounds
+                              in pixels for sizing the frame width.
+            slice_bounds_px: Optional per-slice (x_min, y_min, x_max, y_max) bounds
+                            in pixels for sizing the frame height.
+
+        Returns:
+            List of SVG path 'd' attribute strings.
+        """
+        # Trace mask to polygons
+        all_polygons = self._contour_tracer.trace_mask_to_polygons(alpha_mask)
+
+        if not all_polygons:
+            return []
+
+        # Filter out small noise polygons
+        valid_polygons = [
+            p for p in all_polygons if p.area > self._config.min_polygon_area_px
+        ]
+
+        # Create the border frame
+        frame_polygons = self._create_border_frame(content_bounds_px, slice_bounds_px)
+
+        # Combine content polygons with frame polygons
+        all_islands = valid_polygons + frame_polygons
+
+        # Generate bridges between all islands (including frame)
+        unified_body = self._bridge_generator.generate_unified_body(all_islands)
+
+        # Apply kerf compensation
+        if self._config.kerf_mm > 0:
+            kerf_px = self._config.kerf_mm * self._pixel_per_mm
+            unified_body = unified_body.buffer(kerf_px / 2)
+
+        # Get outline for cutting
+        final_cut_lines = unified_body.boundary
+
+        return self._writer.geometry_to_paths(final_cut_lines)
 
     def save_cutout_svg(
         self,

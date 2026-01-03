@@ -7,6 +7,8 @@ and produce a high-contrast grayscale depth map suitable for laser embossing.
 
 from __future__ import annotations
 
+import base64
+import io
 from pathlib import Path
 
 import numpy as np
@@ -189,6 +191,37 @@ class DepthMapRenderer:
 
         Image.fromarray(rgba_image.astype(np.uint8), "RGBA").save(filepath)
         print(f"  [Depth] Saved to {filepath}")
+
+    def get_png_base64(self) -> str:
+        """
+        Get the depth map as a base64-encoded PNG string.
+
+        Returns the same RGBA image as save() but encoded as a base64
+        string suitable for embedding in SVG files.
+
+        Returns:
+            Base64-encoded PNG data as a string.
+        """
+        grayscale_data, valid_mask = self._get_processed_depth_data()
+
+        # Create RGBA image with transparency
+        rgba_image = np.dstack(
+            [
+                grayscale_data,
+                grayscale_data,
+                grayscale_data,
+                np.zeros_like(grayscale_data),
+            ]
+        )
+        rgba_image[..., 3] = np.where(valid_mask, 255, 0)
+
+        # Encode to PNG in memory
+        img = Image.fromarray(rgba_image.astype(np.uint8), "RGBA")
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        buffer.seek(0)
+
+        return base64.b64encode(buffer.read()).decode("utf-8")
 
     def close(self) -> None:
         """Release plotter resources."""
