@@ -16,6 +16,7 @@ from shapely.geometry import box
 from shapely.ops import linemerge, unary_union
 from relief_slicer.config import SvgSettings
 from relief_slicer.slicer import CameraSettings
+from relief_slicer.svg.types import Bounds
 
 from relief_slicer.svg.bridge_generator import BridgeGenerator
 from relief_slicer.svg.contour import ContourTracer
@@ -128,8 +129,8 @@ class MeshToSvgConverter:
 
     def _create_border_frame(
         self,
-        content_bounds_px: tuple[int, int, int, int] | None = None,
-        slice_bounds_px: tuple[int, int, int, int] | None = None,
+        global_bounds: Bounds | None = None,
+        slice_bounds: Bounds | None = None,
     ) -> list:
         """
         Create a border frame with left/right/bottom thickness and top cut line.
@@ -146,12 +147,10 @@ class MeshToSvgConverter:
         for height (minimizing material usage per slice).
 
         Args:
-            content_bounds_px: Optional global (x_min, y_min, x_max, y_max) bounds in pixels.
-                              Used for the frame's X (width) bounds.
-                              If None, uses the full canvas dimensions.
-            slice_bounds_px: Optional per-slice (x_min, y_min, x_max, y_max) bounds in pixels.
-                            Used for the frame's Y (height) bounds.
-                            If None, falls back to content_bounds_px or full canvas.
+            global_bounds: Optional global Bounds for the frame's X (width).
+                          If None, uses the full canvas dimensions.
+            slice_bounds: Optional per-slice Bounds for the frame's Y (height).
+                         If None, falls back to global_bounds or full canvas.
 
         Returns:
             List of Shapely Polygon objects representing the frame.
@@ -171,12 +170,15 @@ class MeshToSvgConverter:
         padding = frame_thickness_px + static_padding_px + (kerf_px / 2)
 
         # Determine frame width bounds (from global content bounds)
-        if content_bounds_px is not None:
-            x_min_global, _, x_max_global, y_max_global = content_bounds_px
-            frame_x_min = max(svg_edge_inset_px, x_min_global - padding)
-            frame_x_max = min(self._width - svg_edge_inset_px, x_max_global + padding)
+        if global_bounds is not None:
+            frame_x_min = max(svg_edge_inset_px, global_bounds.x_min - padding)
+            frame_x_max = min(
+                self._width - svg_edge_inset_px, global_bounds.x_max + padding
+            )
             # Bottom (y_max) always uses global bounds for alignment
-            frame_y_max = min(self._height - svg_edge_inset_px, y_max_global + padding)
+            frame_y_max = min(
+                self._height - svg_edge_inset_px, global_bounds.y_max + padding
+            )
         else:
             frame_x_min = svg_edge_inset_px
             frame_x_max = self._width - svg_edge_inset_px
@@ -184,12 +186,10 @@ class MeshToSvgConverter:
 
         # Determine frame top (y_min) from per-slice bounds
         # The bottom stays aligned, only the top is adjusted per-slice
-        if slice_bounds_px is not None:
-            _, y_min_slice, _, _ = slice_bounds_px
-            frame_y_min = max(svg_edge_inset_px, y_min_slice - padding)
-        elif content_bounds_px is not None:
-            _, y_min_global, _, _ = content_bounds_px
-            frame_y_min = max(svg_edge_inset_px, y_min_global - padding)
+        if slice_bounds is not None:
+            frame_y_min = max(svg_edge_inset_px, slice_bounds.y_min - padding)
+        elif global_bounds is not None:
+            frame_y_min = max(svg_edge_inset_px, global_bounds.y_min - padding)
         else:
             frame_y_min = svg_edge_inset_px
 
@@ -264,8 +264,8 @@ class MeshToSvgConverter:
     def get_cutout_paths(
         self,
         alpha_mask: NDArray[np.bool_],
-        content_bounds_px: tuple[int, int, int, int] | None = None,
-        slice_bounds_px: tuple[int, int, int, int] | None = None,
+        global_bounds: Bounds | None = None,
+        slice_bounds: Bounds | None = None,
     ) -> list[str]:
         """
         Get cutout path as SVG path 'd' attribute strings.
@@ -275,10 +275,8 @@ class MeshToSvgConverter:
 
         Args:
             alpha_mask: Boolean mask from depth map rendering.
-            content_bounds_px: Optional global (x_min, y_min, x_max, y_max) bounds
-                              in pixels for sizing the frame width.
-            slice_bounds_px: Optional per-slice (x_min, y_min, x_max, y_max) bounds
-                            in pixels for sizing the frame height.
+            global_bounds: Optional global Bounds for sizing the frame width.
+            slice_bounds: Optional per-slice Bounds for sizing the frame height.
 
         Returns:
             List of SVG path 'd' attribute strings.
@@ -295,7 +293,7 @@ class MeshToSvgConverter:
         ]
 
         # Create the border frame
-        frame_polygons = self._create_border_frame(content_bounds_px, slice_bounds_px)
+        frame_polygons = self._create_border_frame(global_bounds, slice_bounds)
 
         # Combine content polygons with frame polygons
         all_islands = valid_polygons + frame_polygons
@@ -317,8 +315,8 @@ class MeshToSvgConverter:
         self,
         filepath: str | Path,
         alpha_mask: NDArray[np.bool_],
-        content_bounds_px: tuple[int, int, int, int] | None = None,
-        slice_bounds_px: tuple[int, int, int, int] | None = None,
+        global_bounds: Bounds | None = None,
+        slice_bounds: Bounds | None = None,
     ) -> None:
         """
         Save cutout path as an SVG with border frame alignment.
@@ -335,11 +333,10 @@ class MeshToSvgConverter:
         Args:
             filepath: Output file path for the SVG.
             alpha_mask: Boolean mask from depth map rendering.
-            content_bounds_px: Optional global (x_min, y_min, x_max, y_max) bounds
-                              in pixels for sizing the frame width. If None, uses full canvas.
-            slice_bounds_px: Optional per-slice (x_min, y_min, x_max, y_max) bounds
-                            in pixels for sizing the frame height. If None, falls back
-                            to content_bounds_px.
+            global_bounds: Optional global Bounds for sizing the frame width.
+                          If None, uses full canvas.
+            slice_bounds: Optional per-slice Bounds for sizing the frame height.
+                         If None, falls back to global_bounds.
         """
         # Trace mask to polygons
         all_polygons = self._contour_tracer.trace_mask_to_polygons(alpha_mask)
@@ -354,7 +351,7 @@ class MeshToSvgConverter:
         ]
 
         # Create the border frame
-        frame_polygons = self._create_border_frame(content_bounds_px, slice_bounds_px)
+        frame_polygons = self._create_border_frame(global_bounds, slice_bounds)
 
         # Combine content polygons with frame polygons
         # The bridge generator will automatically connect everything
@@ -379,3 +376,11 @@ class MeshToSvgConverter:
     def close(self) -> None:
         """Release renderer resources."""
         self._renderer.close()
+
+    def __enter__(self) -> "MeshToSvgConverter":
+        """Enter the context manager."""
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        """Exit the context manager, releasing resources."""
+        self.close()

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from relief_slicer.svg.types import Bounds
+
 
 @dataclass
 class SliceData:
@@ -27,8 +29,8 @@ class SliceData:
         png_base64: Depth map as base64-encoded PNG string.
         cut_paths: List of SVG path 'd' attribute strings for cutting.
         detail_paths: List of SVG path 'd' attribute strings for scoring.
-        content_bounds_px: (x_min, y_min, width, height) content bounds in pixels.
-        frame_bounds_px: (x_min, y_min, width, height) frame bounds in pixels.
+        content_bounds: Content bounds in pixels (for PNG cropping).
+        frame_bounds: Frame bounds in pixels (for cut path positioning).
     """
 
     index: int
@@ -39,8 +41,8 @@ class SliceData:
     png_base64: str
     cut_paths: list[str]
     detail_paths: list[str]
-    content_bounds_px: tuple[float, float, float, float]  # x_min, y_min, width, height
-    frame_bounds_px: tuple[float, float, float, float]  # x_min, y_min, width, height
+    content_bounds: Bounds
+    frame_bounds: Bounds
 
 
 @dataclass

@@ -226,3 +226,11 @@ class DepthMapRenderer:
     def close(self) -> None:
         """Release plotter resources."""
         self._plotter.close()
+
+    def __enter__(self) -> "DepthMapRenderer":
+        """Enter the context manager."""
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        """Exit the context manager, releasing resources."""
+        self.close()

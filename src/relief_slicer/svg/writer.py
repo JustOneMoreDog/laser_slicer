@@ -133,3 +133,39 @@ class SvgWriter:
         svg_lines.append("</svg>")
 
         filepath.write_text("\n".join(svg_lines))
+
+    def write_svg_from_paths(
+        self,
+        path_strings: list[str],
+        filepath: str | Path,
+        stroke_color: str,
+    ) -> None:
+        """
+        Write pre-generated path strings to an SVG file.
+
+        Unlike write_svg which takes geometry, this method takes
+        ready-to-use SVG path 'd' attribute strings.
+
+        Args:
+            path_strings: List of SVG path 'd' attribute strings.
+            filepath: Output file path.
+            stroke_color: CSS color for the stroke.
+        """
+        filepath = Path(filepath) if isinstance(filepath, str) else filepath
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+
+        svg_lines = [
+            f'<svg version="1.1" width="{self._width}" height="{self._height}" '
+            f'xmlns="http://www.w3.org/2000/svg">',
+            "",
+        ]
+
+        for d in path_strings:
+            svg_lines.append(
+                f'<path d="{d}" stroke="{stroke_color}" '
+                f'stroke-width="{self._stroke_width}" fill="none" />'
+            )
+
+        svg_lines.append("</svg>")
+
+        filepath.write_text("\n".join(svg_lines))

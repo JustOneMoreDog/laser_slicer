@@ -16,7 +16,7 @@ Example:
     ...     process_slice(mesh_slice)
 """
 
-from relief_slicer.config import SvgSettings
+from relief_slicer.config import SlicerSettings, SvgSettings
 from relief_slicer.depth_map import DepthMapRenderer
 from relief_slicer.packer import (
     PackedSheet,
@@ -25,6 +25,11 @@ from relief_slicer.packer import (
     SlicePacker,
     build_sheet_svg,
     save_sheet_svg,
+)
+from relief_slicer.pipeline import (
+    DepthResult,
+    PipelineContext,
+    run_pipeline,
 )
 from relief_slicer.slicer import (
     CameraSettings,
@@ -36,17 +41,22 @@ from relief_slicer.slicer import (
     list_strategies,
 )
 from relief_slicer.svg import MeshToSvgConverter
+from relief_slicer.svg.types import Bounds
 
 __version__ = "0.1.0"
 
 __all__ = [
     # Data Types
+    "Bounds",
     "CameraSettings",
+    "DepthResult",
     "MeshSlice",
-    "SliceData",
-    "PackedSlice",
     "PackedSheet",
-    "SvgSettings",
+    "PackedSlice",
+    "PipelineContext",
+    "SliceData",
+    "SlicerSettings",
+    "SvgSettings",  # Alias for backwards compatibility
     # Slicer Classes
     "MeshSlicer",
     "RightToLeftSlicer",
@@ -58,6 +68,8 @@ __all__ = [
     "SlicePacker",
     "build_sheet_svg",
     "save_sheet_svg",
+    # Pipeline
+    "run_pipeline",
     # Other Components
     "DepthMapRenderer",
     "MeshToSvgConverter",

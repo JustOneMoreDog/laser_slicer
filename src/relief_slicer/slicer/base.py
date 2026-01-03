@@ -102,22 +102,26 @@ class MeshSlicer(ABC):
 
     def load_mesh(self, stl_path: str | Path) -> None:
         """
-        Load an STL mesh from the models directory.
+        Load an STL mesh from a file path.
 
         Args:
-            stl_path: The path to the STL file (relative to models/).
+            stl_path: The path to the STL file. Can be absolute or relative
+                     to the models/ directory.
 
         Raises:
             FileNotFoundError: If the file does not exist.
             TypeError: If the file is not a valid PolyData mesh.
         """
         file_path = Path(stl_path) if isinstance(stl_path, str) else stl_path
-        model_path = Path(f"models/{file_path}").resolve()
+
+        # If absolute path, use directly; otherwise look in models/
+        if file_path.is_absolute():
+            model_path = file_path
+        else:
+            model_path = Path(f"models/{file_path}").resolve()
 
         if not model_path.exists():
-            raise FileNotFoundError(
-                f"Model not found in models directory: '{model_path}'"
-            )
+            raise FileNotFoundError(f"Model not found: '{model_path}'")
 
         print(f"Loading {file_path}...")
         loaded_mesh = pv.read(model_path)

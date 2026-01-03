@@ -89,25 +89,28 @@ def _add_engrave_image(
     x_offset = packed_slice.x_mm
     y_offset = packed_slice.y_mm
 
-    # Content bounds: (x_min, y_min, width, height) in pixels
-    content_x, content_y, content_w, content_h = slice_data.content_bounds_px
-    # Frame bounds for calculating offset within framed area
-    frame_x, frame_y, frame_w, frame_h = slice_data.frame_bounds_px
+    # Content and frame bounds in pixels
+    content = slice_data.content_bounds
+    frame = slice_data.frame_bounds
 
     if not slice_data.png_base64:
         return
 
     # Calculate where the content sits within the frame
     # The PNG should be offset from the frame origin by the frame padding
-    content_offset_x_mm = (content_x - frame_x) / frame_w * slice_data.framed_width_mm
-    content_offset_y_mm = (content_y - frame_y) / frame_h * slice_data.framed_height_mm
+    content_offset_x_mm = (
+        (content.x_min - frame.x_min) / frame.width * slice_data.framed_width_mm
+    )
+    content_offset_y_mm = (
+        (content.y_min - frame.y_min) / frame.height * slice_data.framed_height_mm
+    )
 
     # Use nested SVG to crop to content region
     svg_lines.append(
         f'    <svg x="{x_offset + content_offset_x_mm:.2f}" y="{y_offset + content_offset_y_mm:.2f}" '
         f'width="{slice_data.content_width_mm:.2f}" height="{slice_data.content_height_mm:.2f}" '
-        f'viewBox="{content_x:.1f} {content_y:.1f} '
-        f'{content_w:.1f} {content_h:.1f}" '
+        f'viewBox="{content.x_min:.1f} {content.y_min:.1f} '
+        f'{content.width:.1f} {content.height:.1f}" '
         f'preserveAspectRatio="none">'
     )
     svg_lines.append(
@@ -129,15 +132,21 @@ def _add_score_paths(
     y_offset = packed_slice.y_mm
 
     # Frame bounds for transformation
-    frame_x, frame_y, frame_w, frame_h = slice_data.frame_bounds_px
+    frame = slice_data.frame_bounds
 
     # Scale factors - transform from frame pixel coordinates to mm
-    px_to_mm_x = slice_data.framed_width_mm / frame_w
-    px_to_mm_y = slice_data.framed_height_mm / frame_h
+    px_to_mm_x = slice_data.framed_width_mm / frame.width
+    px_to_mm_y = slice_data.framed_height_mm / frame.height
 
     for path_data in slice_data.detail_paths:
         transformed = _transform_path_data(
-            path_data, px_to_mm_x, px_to_mm_y, x_offset, y_offset, frame_x, frame_y
+            path_data,
+            px_to_mm_x,
+            px_to_mm_y,
+            x_offset,
+            y_offset,
+            frame.x_min,
+            frame.y_min,
         )
         svg_lines.append(f'    <path class="score" d="{transformed}" />')
 
@@ -154,15 +163,21 @@ def _add_cut_paths(
     y_offset = packed_slice.y_mm
 
     # Frame bounds for transformation
-    frame_x, frame_y, frame_w, frame_h = slice_data.frame_bounds_px
+    frame = slice_data.frame_bounds
 
     # Scale factors - transform from frame pixel coordinates to mm
-    px_to_mm_x = slice_data.framed_width_mm / frame_w
-    px_to_mm_y = slice_data.framed_height_mm / frame_h
+    px_to_mm_x = slice_data.framed_width_mm / frame.width
+    px_to_mm_y = slice_data.framed_height_mm / frame.height
 
     for path_data in slice_data.cut_paths:
         transformed = _transform_path_data(
-            path_data, px_to_mm_x, px_to_mm_y, x_offset, y_offset, frame_x, frame_y
+            path_data,
+            px_to_mm_x,
+            px_to_mm_y,
+            x_offset,
+            y_offset,
+            frame.x_min,
+            frame.y_min,
         )
         svg_lines.append(f'    <path class="cut" d="{transformed}" />')
 
