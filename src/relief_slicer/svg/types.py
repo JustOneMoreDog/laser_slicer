@@ -67,3 +67,36 @@ class CanvasDimensions:
     width_px: int
     height_px: int
     pixel_per_mm: float
+
+
+@dataclass
+class FramedSlice:
+    """
+    Complete slice data with frame bounds - single source of truth.
+
+    Contains all information needed for packing and sheet building,
+    with bounds derived from AlignmentFrame calculations.
+
+    Attributes:
+        index: Zero-based index of this slice.
+        outer_bounds: Frame outer edge bounds in pixels.
+        content_bounds: Actual content bounding box in pixels.
+        framed_width_mm: Total width including frame in millimeters.
+        framed_height_mm: Total height including frame in millimeters.
+        content_width_mm: Width of content area in millimeters.
+        content_height_mm: Height of content area in millimeters.
+        png_base64: Depth map as base64-encoded PNG string.
+        cut_paths: SVG path 'd' strings for cutting.
+        detail_paths: SVG path 'd' strings for scoring.
+    """
+
+    index: int
+    outer_bounds: Bounds
+    content_bounds: Bounds
+    framed_width_mm: float
+    framed_height_mm: float
+    content_width_mm: float
+    content_height_mm: float
+    png_base64: str
+    cut_paths: list[str]
+    detail_paths: list[str]

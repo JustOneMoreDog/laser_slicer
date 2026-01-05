@@ -91,7 +91,7 @@ def _add_engrave_image(
 
     # Content and frame bounds in pixels
     content = slice_data.content_bounds
-    frame = slice_data.frame_bounds
+    frame = slice_data.outer_bounds
 
     if not slice_data.png_base64:
         return
@@ -132,7 +132,7 @@ def _add_score_paths(
     y_offset = packed_slice.y_mm
 
     # Frame bounds for transformation
-    frame = slice_data.frame_bounds
+    frame = slice_data.outer_bounds
 
     # Scale factors - transform from frame pixel coordinates to mm
     px_to_mm_x = slice_data.framed_width_mm / frame.width
@@ -163,7 +163,7 @@ def _add_cut_paths(
     y_offset = packed_slice.y_mm
 
     # Frame bounds for transformation
-    frame = slice_data.frame_bounds
+    frame = slice_data.outer_bounds
 
     # Scale factors - transform from frame pixel coordinates to mm
     px_to_mm_x = slice_data.framed_width_mm / frame.width

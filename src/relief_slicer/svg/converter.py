@@ -1,386 +1,227 @@
-"""
-Main mesh-to-SVG converter orchestrator.
+"""Convert alpha masks to unified polygon geometry.
 
-This module provides the high-level MeshToSvgConverter class that
-coordinates all SVG generation operations.
+This module provides MaskToPolygonConverter which traces contours from
+alpha masks and unifies disconnected islands into a single Polygon.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import warnings
 
 import numpy as np
-import pyvista as pv
 from numpy.typing import NDArray
-from shapely.geometry import box
-from shapely.ops import linemerge, unary_union
-from relief_slicer.config import SvgSettings
-from relief_slicer.slicer import CameraSettings
-from relief_slicer.svg.types import Bounds
+from shapely.geometry import MultiPolygon, Polygon
+from shapely.ops import unary_union
+from skimage import measure
 
-from relief_slicer.svg.bridge_generator import BridgeGenerator
-from relief_slicer.svg.contour import ContourTracer
-from relief_slicer.svg.renderer import MeshRenderer
-from relief_slicer.svg.writer import SvgWriter
+from relief_slicer.svg.bridges import BridgeCreator
 
 
-class MeshToSvgConverter:
-    """
-    Converts a 3D mesh into 2D SVG files for laser cutting.
+class MaskToPolygonConverter:
+    """Converts alpha masks to a single unified Polygon.
 
-    This class orchestrates the SVG generation pipeline:
-    1. Silhouette extraction for detail/score lines
-    2. Contour tracing from alpha masks for cutout paths
-    3. Border frame generation for alignment
-    4. Bridge generation to connect all islands to the frame
+    This class handles the full pipeline from boolean mask to unified geometry:
+    1. Trace contours using marching squares algorithm
+    2. Filter out noise (small polygons)
+    3. Reconstruct topology (identify holes vs islands)
+    4. Connect islands with bridges into a single Polygon
 
     Example:
-        >>> converter = MeshToSvgConverter(
-        ...     mesh=mesh,
-        ...     canvas_width=2048,
-        ...     canvas_height=2048,
-        ...     pixel_per_mm=20.0,
-        ...     camera_settings=camera_settings,
+        >>> converter = MaskToPolygonConverter(
+        ...     bridge_thickness_px=40.0,
+        ...     bridge_overlap_px=3.0,
+        ...     min_polygon_area_px=100.0,
         ... )
-        >>> converter.save_detail_svg(Path("detail.svg"))
-        >>> converter.save_cutout_svg(Path("cutout.svg"), alpha_mask)
-        >>> converter.close()
+        >>> polygon = converter.convert_mask_to_polygon(alpha_mask)
     """
 
     def __init__(
         self,
-        mesh: pv.PolyData,
-        canvas_width: int,
-        canvas_height: int,
-        pixel_per_mm: float,
-        camera_settings: CameraSettings,
-        config: SvgSettings | None = None,
+        bridge_thickness_px: float,
+        bridge_overlap_px: float,
+        min_polygon_area_px: float,
     ) -> None:
-        """
-        Initialize the mesh-to-SVG converter.
+        """Initialize the mask-to-polygon converter.
 
         Args:
-            mesh: The PyVista mesh to convert.
-            canvas_width: Output canvas width in pixels.
-            canvas_height: Output canvas height in pixels.
-            pixel_per_mm: Conversion ratio from millimeters to pixels.
-            camera_settings: Global camera settings for consistent scaling.
-            config: Optional configuration overrides. Uses defaults if None.
+            bridge_thickness_px: Width of bridges connecting islands.
+            bridge_overlap_px: Extension of bridges past geometry edges.
+            min_polygon_area_px: Minimum polygon area to keep (filters noise).
         """
-        self._config = config or SvgSettings()
-        self._width = canvas_width
-        self._height = canvas_height
-        self._pixel_per_mm = pixel_per_mm
+        self._bridge = BridgeCreator(bridge_thickness_px, bridge_overlap_px)
+        self._min_area = min_polygon_area_px
 
-        # Convert mm measurements to pixels
-        self._bridge_thickness_px = self._config.bridge_thickness_mm * pixel_per_mm
-
-        # Initialize components
-        self._renderer = MeshRenderer(
-            mesh, canvas_width, canvas_height, camera_settings
-        )
-        self._contour_tracer = ContourTracer(canvas_width, canvas_height)
-        self._bridge_generator = BridgeGenerator(
-            bridge_thickness_px=self._bridge_thickness_px,
-            bridge_overlap_px=self._config.bridge_overlap_px,
-        )
-        self._writer = SvgWriter(
-            canvas_width=canvas_width,
-            canvas_height=canvas_height,
-            stroke_width=self._config.stroke_width,
-        )
-
-    def get_detail_paths(self) -> list[str]:
-        """
-        Get silhouette detail lines as SVG path 'd' attribute strings.
-
-        Extracts visible edge lines from the mesh and returns them
-        as path data strings suitable for embedding in SVG.
-
-        Returns:
-            List of SVG path 'd' attribute strings.
-        """
-        raw_lines = self._renderer.extract_silhouette_lines()
-
-        if not raw_lines:
-            return []
-
-        merged_geometry = linemerge(raw_lines)
-        return self._writer.geometry_to_paths(merged_geometry)
-
-    def save_detail_svg(self, filepath: str | Path) -> None:
-        """
-        Save silhouette detail lines as an SVG.
-
-        Extracts visible edge lines from the mesh and saves them
-        as blue score lines.
-
-        Args:
-            filepath: Output file path for the SVG.
-        """
-        raw_lines = self._renderer.extract_silhouette_lines()
-
-        if not raw_lines:
-            return
-
-        merged_geometry = linemerge(raw_lines)
-        self._writer.write_svg(merged_geometry, filepath, stroke_color="blue")
-        print(f"  [SVG Detail] Saved to {filepath}")
-
-    def _create_border_frame(
-        self,
-        global_bounds: Bounds | None = None,
-        slice_bounds: Bounds | None = None,
-    ) -> list:
-        """
-        Create a border frame with left/right/bottom thickness and top cut line.
-
-        The frame includes:
-        - Left pillar (full thickness)
-        - Right pillar (full thickness)
-        - Bottom bar (full thickness)
-        - Top bar (very thin - creates cut line to separate from material)
-        - Peg holes in bottom corners for alignment
-
-        The frame uses the global content bounds for width (ensuring all slices
-        have consistent width for alignment) but uses the per-slice bounds
-        for height (minimizing material usage per slice).
-
-        Args:
-            global_bounds: Optional global Bounds for the frame's X (width).
-                          If None, uses the full canvas dimensions.
-            slice_bounds: Optional per-slice Bounds for the frame's Y (height).
-                         If None, falls back to global_bounds or full canvas.
-
-        Returns:
-            List of Shapely Polygon objects representing the frame.
-        """
-        frame_thickness_px = self._config.border_frame_thickness_mm * self._pixel_per_mm
-        static_padding_px = self._config.static_padding_mm * self._pixel_per_mm
-        svg_edge_inset_px = self._config.svg_edge_inset_px
-        kerf_px = self._config.kerf_mm * self._pixel_per_mm
-        peg_hole_size_px = (
-            self._config.peg_hole_size_mm * self._pixel_per_mm
-        ) + kerf_px
-
-        # Total padding from content to frame outer edge:
-        # - frame_thickness: the frame itself
-        # - static_padding: gap between content and frame inner edge
-        # - kerf/2: compensation for buffer() expansion applied later
-        padding = frame_thickness_px + static_padding_px + (kerf_px / 2)
-
-        # Determine frame width bounds (from global content bounds)
-        if global_bounds is not None:
-            frame_x_min = max(svg_edge_inset_px, global_bounds.x_min - padding)
-            frame_x_max = min(
-                self._width - svg_edge_inset_px, global_bounds.x_max + padding
-            )
-            # Bottom (y_max) always uses global bounds for alignment
-            frame_y_max = min(
-                self._height - svg_edge_inset_px, global_bounds.y_max + padding
-            )
-        else:
-            frame_x_min = svg_edge_inset_px
-            frame_x_max = self._width - svg_edge_inset_px
-            frame_y_max = self._height - svg_edge_inset_px
-
-        # Determine frame top (y_min) from per-slice bounds
-        # The bottom stays aligned, only the top is adjusted per-slice
-        if slice_bounds is not None:
-            frame_y_min = max(svg_edge_inset_px, slice_bounds.y_min - padding)
-        elif global_bounds is not None:
-            frame_y_min = max(svg_edge_inset_px, global_bounds.y_min - padding)
-        else:
-            frame_y_min = svg_edge_inset_px
-
-        # Create the frame pieces
-        # Left pillar: from top to bottom
-        left = box(
-            frame_x_min,
-            frame_y_min,
-            frame_x_min + frame_thickness_px,
-            frame_y_max,
-        )
-
-        # Right pillar: from top to bottom
-        right = box(
-            frame_x_max - frame_thickness_px,
-            frame_y_min,
-            frame_x_max,
-            frame_y_max,
-        )
-
-        # Bottom bar: from left to right
-        bottom = box(
-            frame_x_min,
-            frame_y_max - frame_thickness_px,
-            frame_x_max,
-            frame_y_max,
-        )
-
-        # Top bar: full thickness like other sides (simpler, bridges can attach here)
-        top = box(
-            frame_x_min,
-            frame_y_min,
-            frame_x_max,
-            frame_y_min + frame_thickness_px,
-        )
-
-        # Union all pieces together
-        frame = unary_union([left, right, bottom, top])
-
-        # Create peg holes in bottom corners (if size > 0)
-        if peg_hole_size_px > 0:
-            # Bottom-left peg hole (centered in the corner)
-            peg_left_center_x = frame_x_min + frame_thickness_px / 2
-            peg_left_center_y = frame_y_max - frame_thickness_px / 2
-            peg_hole_left = box(
-                peg_left_center_x - peg_hole_size_px / 2,
-                peg_left_center_y - peg_hole_size_px / 2,
-                peg_left_center_x + peg_hole_size_px / 2,
-                peg_left_center_y + peg_hole_size_px / 2,
-            )
-
-            # Bottom-right peg hole (centered in the corner)
-            peg_right_center_x = frame_x_max - frame_thickness_px / 2
-            peg_right_center_y = frame_y_max - frame_thickness_px / 2
-            peg_hole_right = box(
-                peg_right_center_x - peg_hole_size_px / 2,
-                peg_right_center_y - peg_hole_size_px / 2,
-                peg_right_center_x + peg_hole_size_px / 2,
-                peg_right_center_y + peg_hole_size_px / 2,
-            )
-
-            # Subtract peg holes from frame
-            frame = frame.difference(peg_hole_left).difference(peg_hole_right)
-
-        # Return as list (may be single Polygon or MultiPolygon)
-        if frame.is_empty:
-            return []
-        if hasattr(frame, "geoms"):
-            return list(frame.geoms)
-        return [frame]
-
-    def get_cutout_paths(
+    def convert_mask_to_polygon(
         self,
         alpha_mask: NDArray[np.bool_],
-        global_bounds: Bounds | None = None,
-        slice_bounds: Bounds | None = None,
-    ) -> list[str]:
-        """
-        Get cutout path as SVG path 'd' attribute strings.
+    ) -> Polygon:
+        """Convert an alpha mask to a single unified Polygon.
 
-        Creates a frame with left/right/bottom thickness and a top cut line.
-        The bridge generator automatically connects all islands to this frame.
+        All disconnected islands are connected via bridges. If the initial
+        unification produces a MultiPolygon, a retry is attempted. If it
+        still fails, an error is raised.
 
         Args:
-            alpha_mask: Boolean mask from depth map rendering.
-            global_bounds: Optional global Bounds for sizing the frame width.
-            slice_bounds: Optional per-slice Bounds for sizing the frame height.
+            alpha_mask: 2D boolean array where True indicates content pixels.
 
         Returns:
-            List of SVG path 'd' attribute strings.
+            Single Polygon with all content connected.
+
+        Raises:
+            ValueError: If mask contains no valid content or unification fails.
         """
-        # Trace mask to polygons
-        all_polygons = self._contour_tracer.trace_mask_to_polygons(alpha_mask)
+        # Step 1: Trace contours from mask
+        raw_polygons = self._trace_mask_to_polygons(alpha_mask)
 
-        if not all_polygons:
-            return []
+        # Step 2: Filter small noise polygons
+        valid_polygons = [p for p in raw_polygons if p.area > self._min_area]
 
-        # Filter out small noise polygons
-        valid_polygons = [
-            p for p in all_polygons if p.area > self._config.min_polygon_area_px
-        ]
+        if not valid_polygons:
+            raise ValueError("No valid polygons found in mask")
 
-        # Create the border frame
-        frame_polygons = self._create_border_frame(global_bounds, slice_bounds)
+        # Step 3: Reconstruct topology (holes vs islands)
+        root_polygons = self._reconstruct_topology(valid_polygons)
 
-        # Combine content polygons with frame polygons
-        all_islands = valid_polygons + frame_polygons
+        # Step 4: Unify islands with bridges
+        unified = self._unify_islands(root_polygons)
 
-        # Generate bridges between all islands (including frame)
-        unified_body = self._bridge_generator.generate_unified_body(all_islands)
+        # Handle MultiPolygon result - retry with more aggressive bridging
+        retry_count = 0
+        max_retries = 5
 
-        # Apply kerf compensation
-        if self._config.kerf_mm > 0:
-            kerf_px = self._config.kerf_mm * self._pixel_per_mm
-            unified_body = unified_body.buffer(kerf_px / 2)
+        while isinstance(unified, MultiPolygon) and retry_count < max_retries:
+            retry_count += 1
+            warnings.warn(
+                f"Unification produced MultiPolygon with {len(unified.geoms)} pieces, "
+                f"retry {retry_count}/{max_retries}"
+            )
+            islands = self._get_islands(unified)
+            unified = self._unify_islands(islands)
 
-        # Get outline for cutting
-        final_cut_lines = unified_body.boundary
+        if isinstance(unified, MultiPolygon):
+            raise ValueError(
+                f"Failed to unify all islands after {max_retries} retries. "
+                f"Result has {len(unified.geoms)} disconnected pieces."
+            )
 
-        return self._writer.geometry_to_paths(final_cut_lines)
+        return unified
 
-    def save_cutout_svg(
+    def _trace_mask_to_polygons(
         self,
-        filepath: str | Path,
         alpha_mask: NDArray[np.bool_],
-        global_bounds: Bounds | None = None,
-        slice_bounds: Bounds | None = None,
-    ) -> None:
-        """
-        Save cutout path as an SVG with border frame alignment.
-
-        Creates a frame with left/right/bottom thickness and a top cut line.
-        The bridge generator automatically connects all islands to this frame,
-        providing reliable alignment. Peg holes in bottom corners allow for
-        alignment pegs.
-
-        The frame uses global content bounds for width (consistent across all
-        slices for alignment) and per-slice bounds for height (minimizing
-        material usage).
+    ) -> list[Polygon]:
+        """Trace contours from mask using marching squares algorithm.
 
         Args:
-            filepath: Output file path for the SVG.
-            alpha_mask: Boolean mask from depth map rendering.
-            global_bounds: Optional global Bounds for sizing the frame width.
-                          If None, uses full canvas.
-            slice_bounds: Optional per-slice Bounds for sizing the frame height.
-                         If None, falls back to global_bounds.
+            alpha_mask: 2D boolean array.
+
+        Returns:
+            List of Polygon objects from traced contours.
         """
-        # Trace mask to polygons
-        all_polygons = self._contour_tracer.trace_mask_to_polygons(alpha_mask)
+        # Pad mask to ensure contours close at image boundaries
+        padded = np.pad(
+            alpha_mask.astype(float),
+            pad_width=1,
+            mode="constant",
+            constant_values=0,
+        )
 
-        if not all_polygons:
-            print(f"  [SVG Cutout] Warning: Could not trace contour for {filepath}")
-            return
+        # Find contours at 0.5 (boundary between 0 and 1)
+        contours = measure.find_contours(padded, level=0.5)
 
-        # Filter out small noise polygons
-        valid_polygons = [
-            p for p in all_polygons if p.area > self._config.min_polygon_area_px
-        ]
+        polygons: list[Polygon] = []
 
-        # Create the border frame
-        frame_polygons = self._create_border_frame(global_bounds, slice_bounds)
+        for contour in contours:
+            if len(contour) < 3:
+                continue
 
-        # Combine content polygons with frame polygons
-        # The bridge generator will automatically connect everything
-        all_islands = valid_polygons + frame_polygons
+            # scikit-image returns (row, col) = (y, x), we need (x, y)
+            # Subtract 1 to compensate for padding offset
+            pts = contour[:, ::-1] - 1
 
-        # Generate bridges between all islands (including frame)
-        unified_body = self._bridge_generator.generate_unified_body(all_islands)
+            poly = Polygon(pts)
+            if poly.is_valid and poly.area > 0:
+                polygons.append(poly)
 
-        # Apply kerf compensation: expand the cut path outward by kerf/2
-        # This ensures the final piece matches the intended size after
-        # the laser removes material (kerf/2 on each side of the cut)
-        if self._config.kerf_mm > 0:
-            kerf_px = self._config.kerf_mm * self._pixel_per_mm
-            unified_body = unified_body.buffer(kerf_px / 2)
+        return polygons
 
-        # Get outline for cutting
-        final_cut_lines = unified_body.boundary
+    def _reconstruct_topology(
+        self,
+        polygons: list[Polygon],
+    ) -> list[Polygon]:
+        """Reconstruct polygon topology to identify holes vs islands.
 
-        self._writer.write_svg(final_cut_lines, filepath, stroke_color="red")
-        print(f"  [SVG Cutout] Saved to {filepath}")
+        A smaller polygon contained within a larger one is a hole,
+        not a separate island. This method subtracts holes from
+        their containing polygons.
 
-    def close(self) -> None:
-        """Release renderer resources."""
-        self._renderer.close()
+        Args:
+            polygons: List of raw polygons.
 
-    def __enter__(self) -> "MeshToSvgConverter":
-        """Enter the context manager."""
-        return self
+        Returns:
+            List of root polygons with holes properly subtracted.
+        """
+        # Sort by area descending - larger polygons processed first
+        sorted_polygons = sorted(polygons, key=lambda p: p.area, reverse=True)
+        root_polygons: list[Polygon] = []
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Exit the context manager, releasing resources."""
-        self.close()
+        for poly in sorted_polygons:
+            is_hole = False
+
+            for i, root in enumerate(root_polygons):
+                if root.contains(poly):
+                    # This polygon is a hole inside root - subtract it
+                    root_polygons[i] = root.difference(poly)
+                    is_hole = True
+                    break
+
+            if not is_hole:
+                root_polygons.append(poly)
+
+        return root_polygons
+
+    def _unify_islands(
+        self,
+        polygons: list[Polygon],
+    ) -> Polygon | MultiPolygon:
+        """Unify disconnected polygon islands with bridges.
+
+        Args:
+            polygons: List of polygons to unify.
+
+        Returns:
+            Unified geometry (ideally Polygon, possibly MultiPolygon).
+        """
+        if not polygons:
+            return Polygon()
+
+        if len(polygons) == 1:
+            return polygons[0]
+
+        # Sort by area - largest becomes anchor
+        polygons = sorted(polygons, key=lambda p: p.area, reverse=True)
+
+        unified = polygons[0]
+
+        # Connect each remaining island to the growing unified body
+        for island in polygons[1:]:
+            result = self._bridge.create_bridge_between_bodies(unified, island)
+            # If result is a MultiPolygon, extract and continue
+            # This handles cases where the bridge didn't properly connect
+            if isinstance(result, MultiPolygon):
+                unified = result
+            else:
+                unified = result
+
+        return unified
+
+    def _get_islands(self, multi: MultiPolygon) -> list[Polygon]:
+        """Extract individual Polygons from a MultiPolygon.
+
+        Args:
+            multi: MultiPolygon to decompose.
+
+        Returns:
+            List of constituent Polygons.
+        """
+        return list(multi.geoms)

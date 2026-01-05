@@ -22,11 +22,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from relief_slicer.config import SlicerSettings
-from relief_slicer.depth_map import DepthMapRenderer
-from relief_slicer.packer import SliceData, SlicePacker
+from relief_slicer.packer import FramedSlice, SlicePacker
+from relief_slicer.render_context import DepthMapResult, RenderContext
 from relief_slicer.slicer import CameraSettings, MeshSlicer, get_slicer
-from relief_slicer.svg import MeshToSvgConverter
-from relief_slicer.svg.text_to_geometry import slice_number_to_paths
+from relief_slicer.svg import SvgGenerator
 from relief_slicer.svg.types import Bounds
 
 
@@ -157,12 +156,14 @@ class DepthResult:
         geometry: PyVista mesh geometry for this slice.
         alpha_mask: Boolean mask indicating mesh presence.
         png_base64: Base64-encoded PNG data for embedding.
+        silhouette_lines: Pre-extracted silhouette lines for SVG detail paths.
     """
 
     index: int
     geometry: Any  # pv.PolyData - using Any to avoid pyvista import in type hints
     alpha_mask: NDArray[np.bool_]
     png_base64: str
+    silhouette_lines: Any  # list[LineString] | None
 
 
 def setup_output_directories(ctx: PipelineContext) -> None:
@@ -212,56 +213,63 @@ def load_mesh(settings: SlicerSettings) -> MeshSlicer:
 
 def generate_depth_maps(ctx: PipelineContext, slicer: MeshSlicer) -> list[DepthResult]:
     """
-    Pass 1: Generate depth maps for all slices.
+    Pass 1: Generate depth maps and silhouette lines for all slices.
 
-    Uses context managers for proper resource cleanup.
+    Uses a single RenderContext for all slices to avoid expensive
+    plotter re-initialization. Also extracts silhouette lines in the
+    same pass to avoid re-rendering in Pass 2.
 
     Args:
         ctx: Pipeline context.
         slicer: Loaded mesh slicer.
 
     Returns:
-        List of DepthResult objects containing masks and PNG data.
+        List of DepthResult objects containing masks, PNG data, and silhouettes.
     """
-    print("\n--- Pass 1: Generating Depth Maps ---")
+    print("\n--- Pass 1: Generating Depth Maps & Silhouettes ---")
     results: list[DepthResult] = []
 
-    for mesh_slice in slicer.generate_slices(ctx.settings.slice_thickness_mm):
-        print(f"[Pass 1] Processing Slice {mesh_slice.index} - Depth Map...")
+    with RenderContext(
+        canvas_width=ctx.canvas_width,
+        canvas_height=ctx.canvas_height,
+        camera_settings=ctx.camera_settings,
+    ) as render_ctx:
+        for mesh_slice in slicer.generate_slices(ctx.settings.slice_thickness_mm):
+            print(f"[Pass 1] Processing Slice {mesh_slice.index}...")
 
-        with DepthMapRenderer(
-            mesh=mesh_slice.geometry,
-            canvas_width=ctx.canvas_width,
-            canvas_height=ctx.canvas_height,
-            camera_settings=ctx.camera_settings,
-        ) as renderer:
-            alpha_mask = renderer.get_alpha_mask()
-            png_base64 = renderer.get_png_base64()
-
-            # Save PNG only in debug mode
+            # Render depth map
+            save_path = None
             if ctx.settings.debug:
-                png_path = (
+                save_path = (
                     ctx.output_dir / "png" / f"engrave_{mesh_slice.index:03d}.png"
                 )
-                renderer.save(png_path)
 
-        results.append(
-            DepthResult(
-                index=mesh_slice.index,
-                geometry=mesh_slice.geometry,
-                alpha_mask=alpha_mask,
-                png_base64=png_base64,
+            depth_result = render_ctx.render_depth_map(
+                mesh=mesh_slice.geometry,
+                save_path=save_path,
             )
-        )
+
+            # Extract silhouette lines (reuses the same plotter)
+            silhouette_lines = render_ctx.extract_silhouette_lines(mesh_slice.geometry)
+
+            results.append(
+                DepthResult(
+                    index=mesh_slice.index,
+                    geometry=mesh_slice.geometry,
+                    alpha_mask=depth_result.alpha_mask,
+                    png_base64=depth_result.png_base64,
+                    silhouette_lines=silhouette_lines,
+                )
+            )
 
     return results
 
 
 def generate_slice_data(
     ctx: PipelineContext, depth_results: list[DepthResult]
-) -> list[SliceData]:
+) -> list[FramedSlice]:
     """
-    Pass 2: Generate SVG paths and build SliceData for packing.
+    Pass 2: Generate SVG paths and build FramedSlice for packing.
 
     Uses context managers for proper resource cleanup.
 
@@ -270,7 +278,7 @@ def generate_slice_data(
         depth_results: Results from Pass 1.
 
     Returns:
-        List of SliceData objects ready for packing.
+        List of FramedSlice objects ready for packing.
     """
     print("\n--- Pass 2: Generating SVG Paths ---")
 
@@ -280,123 +288,83 @@ def generate_slice_data(
     settings = ctx.settings
     pixel_per_mm = ctx.pixel_per_mm
 
-    # Frame padding calculations
-    frame_padding_mm = (
-        settings.border_frame_thickness_mm
-        + settings.static_padding_mm
-        + (settings.kerf_mm / 2)
-    )
-    frame_padding_px = frame_padding_mm * pixel_per_mm
-    svg_edge_inset_px = settings.svg_edge_inset_px
-
-    slices: list[SliceData] = []
+    slices: list[FramedSlice] = []
 
     for result in depth_results:
+        # TO-DO: We need a way to skip certain slices if they are just a bunch of debris
+        # Maybe the user can add a per model override
+        if result.index == 11 or result.index == 23:
+            continue
         print(f"[Pass 2] Processing Slice {result.index} - SVG Paths...")
 
-        # Calculate per-slice bounds for frame height
+        # Calculate per-slice content bounds
         slice_bounds = get_content_bounds_from_mask(result.alpha_mask)
 
-        # Pre-calculate frame bounds for slice number positioning
-        # Frame uses global X bounds but per-slice Y bounds
-        content_bounds = Bounds(
-            x_min=ctx.global_bounds.x_min,
-            y_min=slice_bounds.y_min,
-            x_max=ctx.global_bounds.x_max,
-            y_max=slice_bounds.y_max,
-        )
-
-        # Frame bounds in pixels (clamped to canvas)
-        frame_bounds = Bounds(
-            x_min=max(svg_edge_inset_px, content_bounds.x_min - frame_padding_px),
-            y_min=max(svg_edge_inset_px, content_bounds.y_min - frame_padding_px),
-            x_max=min(
-                ctx.canvas_width - svg_edge_inset_px,
-                content_bounds.x_max + frame_padding_px,
-            ),
-            y_max=min(
-                ctx.canvas_height - svg_edge_inset_px,
-                ctx.global_bounds.y_max + frame_padding_px,
-            ),
-        )
-
-        frame_thickness_px = settings.border_frame_thickness_mm * pixel_per_mm
-
-        with MeshToSvgConverter(
-            mesh=result.geometry,
+        # Create generator and frame (single source of truth for bounds)
+        generator = SvgGenerator(
             canvas_width=ctx.canvas_width,
             canvas_height=ctx.canvas_height,
             pixel_per_mm=pixel_per_mm,
-            camera_settings=ctx.camera_settings,
+            silhouette_lines=result.silhouette_lines,
             config=settings,
-        ) as converter:
-            detail_paths = converter.get_detail_paths()
+        )
 
-            # Add slice number to detail paths (blue score lines)
-            slice_number_paths = slice_number_to_paths(
-                slice_index=result.index,
-                frame_x_max=frame_bounds.x_max,
-                frame_y_min=frame_bounds.y_min,
-                frame_thickness_px=frame_thickness_px,
+        # Create frame - this calculates all bounds
+        frame = generator.create_frame(
+            global_bounds=ctx.global_bounds,
+            slice_bounds=slice_bounds,
+        )
+
+        # Save paths for debug mode
+        detail_save_path = None
+        cutout_save_path = None
+        if settings.debug:
+            detail_save_path = (
+                ctx.output_dir / "svg_detail" / f"score_{result.index:03d}.svg"
             )
-            detail_paths.extend(slice_number_paths)
-
-            cut_paths = converter.get_cutout_paths(
-                result.alpha_mask,
-                global_bounds=ctx.global_bounds,
-                slice_bounds=slice_bounds,
+            cutout_save_path = (
+                ctx.output_dir / "svg_cutout" / f"cut_{result.index:03d}.svg"
             )
 
-            # Save intermediate SVGs only in debug mode
-            if settings.debug:
-                detail_svg_path = (
-                    ctx.output_dir / "svg_detail" / f"score_{result.index:03d}.svg"
-                )
-                cutout_path = (
-                    ctx.output_dir / "svg_cutout" / f"cut_{result.index:03d}.svg"
-                )
-                # Save detail with slice number included
-                converter._writer.write_svg_from_paths(
-                    detail_paths, detail_svg_path, stroke_color="blue"
-                )
-                converter.save_cutout_svg(
-                    cutout_path,
-                    result.alpha_mask,
-                    global_bounds=ctx.global_bounds,
-                    slice_bounds=slice_bounds,
-                )
+        # Generate paths using the frame (includes slice number)
+        detail_paths = generator.get_detail_paths(
+            slice_index=result.index,
+            frame=frame,
+            save_path=detail_save_path,
+        )
 
-        # Dimensions in mm
-        content_width_mm = content_bounds.width / pixel_per_mm
-        content_height_mm = content_bounds.height / pixel_per_mm
-        framed_width_mm = frame_bounds.width / pixel_per_mm
-        framed_height_mm = frame_bounds.height / pixel_per_mm
+        cut_paths = generator.get_cutout_paths(
+            alpha_mask=result.alpha_mask,
+            frame=frame,
+            save_path=cutout_save_path,
+        )
 
+        # Build FramedSlice with bounds from single source of truth
         slices.append(
-            SliceData(
+            FramedSlice(
                 index=result.index,
-                content_width_mm=content_width_mm,
-                content_height_mm=content_height_mm,
-                framed_width_mm=framed_width_mm,
-                framed_height_mm=framed_height_mm,
+                outer_bounds=frame.outer_bounds,
+                content_bounds=slice_bounds,
+                framed_width_mm=frame.outer_bounds.width / pixel_per_mm,
+                framed_height_mm=frame.outer_bounds.height / pixel_per_mm,
+                content_width_mm=slice_bounds.width / pixel_per_mm,
+                content_height_mm=slice_bounds.height / pixel_per_mm,
                 png_base64=result.png_base64,
                 cut_paths=cut_paths,
                 detail_paths=detail_paths,
-                content_bounds=content_bounds,
-                frame_bounds=frame_bounds,
             )
         )
 
     return slices
 
 
-def pack_and_save(ctx: PipelineContext, slices: list[SliceData]) -> None:
+def pack_and_save(ctx: PipelineContext, slices: list[FramedSlice]) -> None:
     """
     Pack slices into material sheets and save output files.
 
     Args:
         ctx: Pipeline context.
-        slices: List of SliceData objects to pack.
+        slices: List of FramedSlice objects to pack.
     """
     print("\n--- Packing Slices ---")
 

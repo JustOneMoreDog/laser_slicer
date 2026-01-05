@@ -104,7 +104,7 @@ Each SVG contains three layers:
 
 | Layer | Type | Speed | Power | Notes |
 |-------|------|-------|-------|-------|
-| Grayscale | Image | 400 | 80 | In Device Settings -> Device Settings set minimum power to 10% |
+| Grayscale | Image | 400 | 80 | In Device Settings -> Device Settings set minimum power to 10%. 300 lines per cm. |
 | Score | Line | 20 | 100 | This will add a lot of detail to the depth map |
 | Cut | Line | 27 | 60 | 2 passes |
 

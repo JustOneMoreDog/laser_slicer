@@ -20,11 +20,11 @@ camera_margin: 1.25
 # Laser beam width in mm - determines kerf compensation
 # CO2 lasers typically have 0.2-0.4mm kerf depending on focus and material
 # Cut paths are expanded by kerf/2 so final pieces match design size
-kerf_mm: 0.40
+kerf_mm: 0.50
 
 # Width of bridges connecting disconnected pieces to the frame
 # Thicker = stronger but more visible after removal
-bridge_thickness_mm: 1.25
+bridge_thickness_mm: 2.0
 
 # Width of the U-shaped alignment frame around each slice
 # Should be at least 2x peg_hole_size_mm for structural integrity
@@ -51,7 +51,7 @@ min_polygon_area_px: 100.0
 
 # How far bridge endpoints extend past geometry edges (in pixels)
 # Larger = more robust connections
-bridge_overlap_px: 5.0
+bridge_overlap_px: 10.0
 
 # SVG stroke width for cut/score paths (only for visual)
 stroke_width: "0.5"

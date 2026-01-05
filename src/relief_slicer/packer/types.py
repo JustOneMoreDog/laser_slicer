@@ -9,40 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from relief_slicer.svg.types import Bounds
-
-
-@dataclass
-class SliceData:
-    """
-    All data needed to render a single slice in the final SVG.
-
-    This contains the in-memory representation of a slice's artifacts,
-    avoiding the need for intermediate file I/O.
-
-    Attributes:
-        index: Zero-based index of this slice.
-        content_width_mm: Width of the content area in millimeters.
-        content_height_mm: Height of the content area in millimeters.
-        framed_width_mm: Total width including border frame in millimeters.
-        framed_height_mm: Total height including border frame in millimeters.
-        png_base64: Depth map as base64-encoded PNG string.
-        cut_paths: List of SVG path 'd' attribute strings for cutting.
-        detail_paths: List of SVG path 'd' attribute strings for scoring.
-        content_bounds: Content bounds in pixels (for PNG cropping).
-        frame_bounds: Frame bounds in pixels (for cut path positioning).
-    """
-
-    index: int
-    content_width_mm: float
-    content_height_mm: float
-    framed_width_mm: float
-    framed_height_mm: float
-    png_base64: str
-    cut_paths: list[str]
-    detail_paths: list[str]
-    content_bounds: Bounds
-    frame_bounds: Bounds
+from relief_slicer.svg.types import FramedSlice
 
 
 @dataclass
@@ -51,12 +18,12 @@ class PackedSlice:
     A slice positioned within a sheet.
 
     Attributes:
-        slice_data: The slice's data.
+        slice_data: The framed slice's data.
         x_mm: X position on the sheet in millimeters.
         y_mm: Y position on the sheet in millimeters.
     """
 
-    slice_data: SliceData
+    slice_data: FramedSlice
     x_mm: float
     y_mm: float
 

@@ -7,16 +7,18 @@ into material sheets, minimizing the number of sheets needed.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import rectpack
 
 from relief_slicer.packer.sheet_builder import save_sheet_svg
-from relief_slicer.packer.types import PackedSheet, PackedSlice, SliceData
+from relief_slicer.packer.types import PackedSheet, PackedSlice
+from relief_slicer.svg.types import FramedSlice
 
 
 # Maximum number of bins (material sheets) to create
-MAX_BINS = 100
+MAX_BINS = 10000
 
 # Warning threshold for number of bins
 BIN_WARNING_THRESHOLD = 10
@@ -68,7 +70,7 @@ class SlicePacker:
         """Get the number of sheets after packing."""
         return len(self._sheets)
 
-    def pack(self, slices: list[SliceData]) -> None:
+    def pack(self, slices: list[FramedSlice]) -> None:
         """
         Pack slices into material sheets.
 
@@ -77,7 +79,7 @@ class SlicePacker:
         applied at material edges.
 
         Args:
-            slices: List of SliceData objects to pack.
+            slices: List of FramedSlice objects to pack.
 
         Raises:
             ValueError: If slices cannot fit in the available bins.
@@ -100,9 +102,10 @@ class SlicePacker:
 
         # Add rectangles (slices) with padding between them
         # Use the framed dimensions (includes border frame)
+        # Use ceil to avoid truncation causing overlaps
         for idx, slice_data in enumerate(slices):
-            rect_width = int(slice_data.framed_width_mm + self._padding)
-            rect_height = int(slice_data.framed_height_mm + self._padding)
+            rect_width = math.ceil(slice_data.framed_width_mm + self._padding)
+            rect_height = math.ceil(slice_data.framed_height_mm + self._padding)
             packer.add_rect(rect_width, rect_height, rid=idx)
 
         # Run the packing algorithm
@@ -118,7 +121,7 @@ class SlicePacker:
             )
 
         # Organize results by bin, offsetting coordinates by edge padding
-        bins_dict: dict[int, list[tuple[int, float, float, SliceData]]] = {}
+        bins_dict: dict[int, list[tuple[int, float, float, FramedSlice]]] = {}
 
         for bin_idx, x, y, width, height, rid in all_rects:
             if bin_idx not in bins_dict:

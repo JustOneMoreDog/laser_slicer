@@ -1,31 +1,37 @@
 """
-SVG generation module for converting 3D meshes to 2D vector graphics.
+SVG generation module for converting silhouettes and masks to 2D vector graphics.
 
 This subpackage provides functionality to:
-- Extract silhouettes from 3D meshes
-- Generate cutout paths with bridges connecting disconnected islands
-- Add border frames for manufacturing alignment
+- Convert alpha masks to unified polygon geometries
+- Generate cutout paths with L-shaped alignment frames
+- Create bridges connecting disconnected islands
+- Generate detail/score paths from silhouette lines (with slice numbers)
 - Write SVG files for laser cutting/scoring
 
+Note:
+    Silhouette extraction from 3D meshes is handled by RenderContext,
+    not this module. This keeps PyVista rendering centralized for performance.
+
 Example:
-    >>> from relief_slicer.svg import MeshToSvgConverter
-    >>> converter = MeshToSvgConverter(
-    ...     mesh=mesh,
+    >>> from relief_slicer.svg import SvgGenerator
+    >>> generator = SvgGenerator(
     ...     canvas_width=2048,
     ...     canvas_height=2048,
     ...     pixel_per_mm=20.0,
-    ...     camera_settings=camera_settings,
+    ...     silhouette_lines=lines_from_render_context,
+    ...     config=settings,
     ... )
-    >>> converter.save_detail_svg(Path("detail.svg"))
-    >>> converter.save_cutout_svg(Path("cutout.svg"), alpha_mask)
-    >>> converter.close()
+    >>> frame = generator.create_frame(global_bounds, slice_bounds)
+    >>> detail_paths = generator.get_detail_paths(slice_index, frame)
+    >>> cut_paths = generator.get_cutout_paths(alpha_mask, frame)
 """
 
-from relief_slicer.svg.converter import MeshToSvgConverter
-from relief_slicer.svg.types import Bounds, CanvasDimensions
+from relief_slicer.svg.svg_generator import SvgGenerator
+from relief_slicer.svg.types import Bounds, CanvasDimensions, FramedSlice
 
 __all__ = [
     "Bounds",
     "CanvasDimensions",
-    "MeshToSvgConverter",
+    "FramedSlice",
+    "SvgGenerator",
 ]

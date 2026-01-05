@@ -56,7 +56,6 @@ def text_to_linestrings(
     # Get bounding box for positioning
     text_x_min = vertices[:, 0].min()
     text_x_max = vertices[:, 0].max()
-    text_y_min = vertices[:, 1].min()
     text_y_max = vertices[:, 1].max()
 
     # Calculate offset based on anchor
@@ -115,17 +114,17 @@ def text_to_linestrings(
 
 def slice_number_to_paths(
     slice_index: int,
-    frame_x_max: float,
+    frame_x_min: float,
     frame_y_min: float,
     frame_thickness_px: float,
     one_based: bool = True,
 ) -> list[str]:
     """
-    Generate SVG path strings for a slice number positioned in the top-right corner.
+    Generate SVG path strings for a slice number positioned in the top-left corner.
 
     Args:
         slice_index: The slice index (0-based internally).
-        frame_x_max: Right edge X coordinate of the frame.
+        frame_x_min: Left edge X coordinate of the frame.
         frame_y_min: Top edge Y coordinate of the frame.
         frame_thickness_px: Frame thickness in pixels (used for sizing/positioning).
         one_based: If True, display as 1-based (slice 0 shows as "01").
@@ -137,13 +136,13 @@ def slice_number_to_paths(
     display_num = slice_index + 1 if one_based else slice_index
     text = f"{display_num:02d}"
 
-    # Position on the right pillar of the frame, below the top bar
+    # Position on the left pillar of the frame, below the top bar
     padding = frame_thickness_px * 0.3
-    x = frame_x_max - padding  # On the right pillar
+    x = frame_x_min + padding  # On the left pillar
     y = frame_y_min + padding  # Below the top bar
 
     # Size relative to frame thickness (slightly smaller to fit nicely)
-    size_px = frame_thickness_px * 0.7
+    size_px = frame_thickness_px * 0.5
 
     linestrings = text_to_linestrings(
         text=text,
@@ -151,7 +150,7 @@ def slice_number_to_paths(
         y=y,
         size_px=size_px,
         font_family="monospace",
-        anchor="top-right",
+        anchor="top-left",
     )
 
     # Convert LineStrings to SVG path 'd' strings

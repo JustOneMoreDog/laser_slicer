@@ -105,8 +105,8 @@ class SlicerSettings(BaseModel):
     )
 
     bridge_thickness_mm: float = Field(
-        default=1.25,
-        ge=0.1,
+        default=2.0,
+        ge=1.0,
         description="Width of bridges connecting disconnected islands to the frame.",
     )
 
@@ -147,8 +147,8 @@ class SlicerSettings(BaseModel):
     )
 
     bridge_overlap_px: float = Field(
-        default=5.0,
-        ge=0,
+        default=10.0,
+        ge=1,
         description="How far bridge endpoints extend past geometry edges.",
     )
 
