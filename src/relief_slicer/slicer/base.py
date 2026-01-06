@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Generator
 
@@ -20,6 +21,19 @@ from numpy.typing import NDArray
 # =============================================================================
 # Data Types
 # =============================================================================
+
+
+class SliceHalf(Enum):
+    """Indicates which half of a split-half model a slice belongs to.
+
+    LEFT: First half, sliced left-to-right (golden angle faces right)
+    RIGHT: Second half, sliced right-to-left (golden angle faces left)
+    FULL: Not split (e.g., right-to-left strategy)
+    """
+
+    LEFT = "left"
+    RIGHT = "right"
+    FULL = "full"
 
 
 @dataclass(frozen=True)
@@ -51,10 +65,12 @@ class MeshSlice:
     Attributes:
         index: The zero-based index of this slice in the sequence.
         geometry: The PyVista PolyData geometry for this slice.
+        half: Which half of a split model this slice belongs to.
     """
 
     index: int
     geometry: pv.PolyData
+    half: SliceHalf = SliceHalf.FULL
 
 
 # =============================================================================

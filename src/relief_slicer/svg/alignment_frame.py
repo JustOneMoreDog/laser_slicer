@@ -13,19 +13,23 @@ from relief_slicer.svg.bridges import BridgeCreator
 from relief_slicer.svg.types import Bounds
 
 
-# Width of the hairline edges (top and right) in pixels
+# Width of the hairline edges (non-structural) in pixels
 # These are thin enough to cut through but create a closed shape
-HAIRLINE_WIDTH_PX = 5
+HAIRLINE_WIDTH_PX = 1
 
 
 class AlignmentFrame:
     """Creates L-shaped alignment frames and connects them to slice content.
 
     The L-shaped frame has:
-    - Full thickness left pillar and bottom bar for structural support
-    - Hairline (5px) top and right edges for clean separation
-    - Peg holes at 3/4 positions for alignment
-    - Bridge anchors at 1/4 and 1/2 positions on left and bottom
+    - Full thickness vertical pillar (left or right) and bottom bar for structural support
+    - Hairline edges on non-structural sides for clean separation
+    - Peg holes: 2 on the vertical structural edge + 1 at bottom center (shared)
+    - Bridge anchors on structural edges
+
+    The frame can be mirrored for right-half slices:
+    - Normal (left half): structural on LEFT and BOTTOM, golden angle faces right
+    - Mirrored (right half): structural on RIGHT and BOTTOM, golden angle faces left
 
     Example:
         >>> frame = AlignmentFrame(
@@ -38,6 +42,7 @@ class AlignmentFrame:
         ...     global_bounds, slice_bounds,
         ...     canvas_width=2048, canvas_height=2048,
         ...     static_padding_px=20.0, svg_edge_inset_px=5.0, kerf_px=4.0,
+        ...     mirror=False,  # or True for right-half slices
         ... )
         >>> unified = frame.connect_frame_to_slice(slice_body)
     """
@@ -65,6 +70,7 @@ class AlignmentFrame:
         self._bridge_anchors: list[Point] = []
         self._outer_bounds: Bounds | None = None
         self._inner_bounds: Bounds | None = None
+        self._mirror: bool = False
 
     @property
     def outer_bounds(self) -> Bounds:
@@ -89,18 +95,25 @@ class AlignmentFrame:
         static_padding_px: float,
         svg_edge_inset_px: float,
         kerf_px: float,
+        mirror: bool = False,
     ) -> Polygon:
         """Create an L-shaped alignment frame.
 
-        The frame structure:
-        - Left pillar: Full thickness, full height
-        - Bottom bar: Full thickness, full width
-        - Top edge: Hairline (5px), connects left pillar to right edge
-        - Right edge: Hairline (5px), connects top to bottom bar
-        - Peg holes: 3/4 down left side, 3/4 across bottom
+        The frame structure for normal (left-half) orientation:
+        - Left pillar: Full thickness, full height (structural)
+        - Bottom bar: Full thickness, full width (structural)
+        - Top edge: Hairline, connects left pillar to right edge
+        - Right edge: Hairline, connects top to bottom bar
 
-        Also stores bridge anchor points at 1/4 and 1/2 on left and bottom.
-        Stores outer_bounds and inner_bounds for later access.
+        For mirrored (right-half) orientation, left/right are swapped:
+        - Right pillar: Full thickness, full height (structural)
+        - Bottom bar: Full thickness, full width (structural)
+        - Top edge: Hairline, connects right pillar to left edge
+        - Left edge: Hairline, connects top to bottom bar
+
+        Peg holes are placed:
+        - 2 on the vertical structural edge (at 25% and 75% down)
+        - 1 at bottom center (shared between halves for joining)
 
         Args:
             global_bounds: Global content bounds across all slices (for X alignment).
@@ -110,10 +123,12 @@ class AlignmentFrame:
             static_padding_px: Padding between content and frame inner edge.
             svg_edge_inset_px: Inset from SVG canvas edges.
             kerf_px: Kerf compensation in pixels.
+            mirror: If True, flip the L-frame (structural on right instead of left).
 
         Returns:
             L-shaped Polygon with peg holes cut out.
         """
+        self._mirror = mirror
         self._outer_bounds, self._inner_bounds = self._calculate_frame_bounds(
             global_bounds=global_bounds,
             slice_bounds=slice_bounds,
@@ -179,12 +194,12 @@ class AlignmentFrame:
         """Build L-shaped frame from rectangles with peg holes.
 
         The L is built from 4 rectangles:
-        1. Left pillar (full thickness)
-        2. Bottom bar (full thickness)
-        3. Top edge (hairline)
-        4. Right edge (hairline)
+        - Normal: Left pillar (thick) + Bottom bar (thick) + Top hairline + Right hairline
+        - Mirrored: Right pillar (thick) + Bottom bar (thick) + Top hairline + Left hairline
 
-        Then peg holes are subtracted.
+        Then peg holes are subtracted:
+        - 2 on the vertical structural edge (25% and 75% down)
+        - 1 at bottom center (for joining halves)
 
         Args:
             outer: Outer frame bounds.
@@ -193,65 +208,114 @@ class AlignmentFrame:
         Returns:
             L-shaped Polygon with peg holes.
         """
-        # Left pillar: full thickness, full height
-        left_pillar = box(
-            outer.x_min,
-            outer.y_min,
-            outer.x_min + self._thickness_px,
-            outer.y_max,
-        )
+        if self._mirror:
+            # Mirrored: structural on RIGHT
+            # Right pillar: full thickness, full height
+            vertical_pillar = box(
+                outer.x_max - self._thickness_px,
+                outer.y_min,
+                outer.x_max,
+                outer.y_max,
+            )
 
-        # Bottom bar: full thickness, from left pillar to right edge
-        bottom_bar = box(
-            outer.x_min + self._thickness_px,
-            outer.y_max - self._thickness_px,
-            outer.x_max,
-            outer.y_max,
-        )
+            # Bottom bar: full thickness, from left edge to right pillar
+            bottom_bar = box(
+                outer.x_min,
+                outer.y_max - self._thickness_px,
+                outer.x_max - self._thickness_px,
+                outer.y_max,
+            )
 
-        # Top edge: hairline, from left pillar to right edge
-        top_hairline = box(
-            outer.x_min + self._thickness_px,
-            outer.y_min,
-            outer.x_max,
-            outer.y_min + HAIRLINE_WIDTH_PX,
-        )
+            # Top edge: hairline, from left edge to right pillar
+            top_hairline = box(
+                outer.x_min,
+                outer.y_min,
+                outer.x_max - self._thickness_px,
+                outer.y_min + HAIRLINE_WIDTH_PX,
+            )
 
-        # Right edge: hairline, from top to bottom bar
-        right_hairline = box(
-            outer.x_max - HAIRLINE_WIDTH_PX,
-            outer.y_min + HAIRLINE_WIDTH_PX,
-            outer.x_max,
-            outer.y_max - self._thickness_px,
-        )
+            # Left edge: hairline, from top to bottom bar
+            side_hairline = box(
+                outer.x_min,
+                outer.y_min + HAIRLINE_WIDTH_PX,
+                outer.x_min + HAIRLINE_WIDTH_PX,
+                outer.y_max - self._thickness_px,
+            )
+        else:
+            # Normal: structural on LEFT
+            # Left pillar: full thickness, full height
+            vertical_pillar = box(
+                outer.x_min,
+                outer.y_min,
+                outer.x_min + self._thickness_px,
+                outer.y_max,
+            )
+
+            # Bottom bar: full thickness, from left pillar to right edge
+            bottom_bar = box(
+                outer.x_min + self._thickness_px,
+                outer.y_max - self._thickness_px,
+                outer.x_max,
+                outer.y_max,
+            )
+
+            # Top edge: hairline, from left pillar to right edge
+            top_hairline = box(
+                outer.x_min + self._thickness_px,
+                outer.y_min,
+                outer.x_max,
+                outer.y_min + HAIRLINE_WIDTH_PX,
+            )
+
+            # Right edge: hairline, from top to bottom bar
+            side_hairline = box(
+                outer.x_max - HAIRLINE_WIDTH_PX,
+                outer.y_min + HAIRLINE_WIDTH_PX,
+                outer.x_max,
+                outer.y_max - self._thickness_px,
+            )
 
         # Union all parts
-        frame = unary_union([left_pillar, bottom_bar, top_hairline, right_hairline])
+        frame = unary_union([vertical_pillar, bottom_bar, top_hairline, side_hairline])
 
         # Subtract peg holes
         if self._peg_size_px > 0:
-            # Left side peg hole: 3/4 down
-            left_peg_x = outer.x_min + self._thickness_px / 2
-            left_peg_y = inner.y_min + inner.height * 0.80
-            left_hole = self._create_peg_hole(left_peg_x, left_peg_y)
+            # Vertical edge peg holes: at 25% and 75% down the inner height
+            if self._mirror:
+                # Pegs on right pillar
+                pillar_peg_x = outer.x_max - self._thickness_px / 2
+            else:
+                # Pegs on left pillar
+                pillar_peg_x = outer.x_min + self._thickness_px / 2
 
-            # Bottom peg hole: 3/4 across
-            bottom_peg_x = inner.x_min + inner.width * 0.80
-            bottom_peg_y = outer.y_max - self._thickness_px / 2
-            bottom_hole = self._create_peg_hole(bottom_peg_x, bottom_peg_y)
+            # Top peg on vertical edge (25% down)
+            top_peg_y = inner.y_min + inner.height * 0.25
+            top_peg_hole = self._create_peg_hole(pillar_peg_x, top_peg_y)
 
-            frame = frame.difference(left_hole).difference(bottom_hole)
+            # Bottom peg on vertical edge (75% down)
+            bottom_peg_y = inner.y_min + inner.height * 0.75
+            bottom_peg_hole = self._create_peg_hole(pillar_peg_x, bottom_peg_y)
+
+            # Center bottom peg (shared between halves for joining)
+            center_peg_x = (inner.x_min + inner.x_max) / 2
+            center_peg_y = outer.y_max - self._thickness_px / 2
+            center_peg_hole = self._create_peg_hole(center_peg_x, center_peg_y)
+
+            frame = frame.difference(top_peg_hole)
+            frame = frame.difference(bottom_peg_hole)
+            frame = frame.difference(center_peg_hole)
 
         return frame
 
     def _calculate_bridge_anchors(self, inner: Bounds) -> list[Point]:
         """Calculate the 4 bridge anchor points.
 
-        Anchors are placed at:
-        - Left edge: 1/4 and 1/2 down from top
-        - Bottom edge: 1/4 and 1/2 across from left
+        Anchors are placed on structural edges:
+        - Vertical structural edge: at 10% and 50% down from top
+        - Bottom edge: at 10% and 50% across
 
-        This creates the pattern: 1/4 bridge, 1/2 bridge, 3/4 peg hole
+        Peg holes are at 25%, 75% on vertical and center on bottom,
+        so bridges don't conflict.
 
         Args:
             inner: Inner cutout bounds.
@@ -262,14 +326,26 @@ class AlignmentFrame:
         h = inner.height
         w = inner.width
 
-        return [
-            # Left side - 2 bridges
-            Point(inner.x_min, inner.y_min + h * 0.10),  # 1/10 down
-            Point(inner.x_min, inner.y_min + h * 0.60),  # 1/2 down
-            # Bottom side - 2 bridges
-            Point(inner.x_min + w * 0.10, inner.y_max),  # 1/4 across
-            Point(inner.x_min + w * 0.60, inner.y_max),  # 1/2 across
-        ]
+        if self._mirror:
+            # Mirrored: bridges anchor to right edge
+            return [
+                # Right side - 2 bridges
+                Point(inner.x_max, inner.y_min + h * 0.10),  # 10% down
+                Point(inner.x_max, inner.y_min + h * 0.50),  # 50% down
+                # Bottom side - 2 bridges (offset from center peg)
+                Point(inner.x_min + w * 0.25, inner.y_max),  # 25% across
+                Point(inner.x_min + w * 0.75, inner.y_max),  # 75% across
+            ]
+        else:
+            # Normal: bridges anchor to left edge
+            return [
+                # Left side - 2 bridges
+                Point(inner.x_min, inner.y_min + h * 0.10),  # 10% down
+                Point(inner.x_min, inner.y_min + h * 0.50),  # 50% down
+                # Bottom side - 2 bridges (offset from center peg)
+                Point(inner.x_min + w * 0.25, inner.y_max),  # 25% across
+                Point(inner.x_min + w * 0.75, inner.y_max),  # 75% across
+            ]
 
     def _create_peg_hole(self, cx: float, cy: float) -> Polygon:
         """Create a square peg hole centered at the given coordinates.
@@ -301,6 +377,8 @@ class AlignmentFrame:
         - Per-slice bounds for Y top (height) to minimize material
         - Global bounds for Y bottom to maintain alignment
 
+        For mirrored frames, left/right structural sides are swapped.
+
         Args:
             global_bounds: Global content bounds across all slices.
             slice_bounds: Per-slice content bounds.
@@ -313,26 +391,39 @@ class AlignmentFrame:
         Returns:
             Tuple of (outer_bounds, inner_bounds) for the frame.
         """
-        # Padding for structural sides (left pillar, bottom bar)
+        # Padding for structural sides (vertical pillar, bottom bar)
         # These need static_padding to keep content away from the thick frame
         padding_structural = self._thickness_px + static_padding_px + (kerf_px / 2)
 
-        # Padding for hairline sides (top, right)
+        # Padding for hairline sides (non-structural vertical, top)
         # Only really need about 3 laser beams worth of separation
         padding_hairline = HAIRLINE_WIDTH_PX + (kerf_px * 3)
 
-        # Calculate outer frame bounds
-        # Left (x_min): structural - uses global bounds for X alignment
-        outer_x_min = max(svg_edge_inset_px, global_bounds.x_min - padding_structural)
-        # Right (x_max): hairline - uses global bounds for X alignment
-        outer_x_max = min(
-            canvas_width - svg_edge_inset_px, global_bounds.x_max + padding_hairline
-        )
-        # Bottom (y_max): structural - uses global bounds for Y alignment
+        if self._mirror:
+            # Mirrored: structural on RIGHT
+            # Left (x_min): hairline
+            outer_x_min = max(svg_edge_inset_px, global_bounds.x_min - padding_hairline)
+            # Right (x_max): structural
+            outer_x_max = min(
+                canvas_width - svg_edge_inset_px,
+                global_bounds.x_max + padding_structural,
+            )
+        else:
+            # Normal: structural on LEFT
+            # Left (x_min): structural
+            outer_x_min = max(
+                svg_edge_inset_px, global_bounds.x_min - padding_structural
+            )
+            # Right (x_max): hairline
+            outer_x_max = min(
+                canvas_width - svg_edge_inset_px, global_bounds.x_max + padding_hairline
+            )
+
+        # Bottom (y_max): always structural
         outer_y_max = min(
             canvas_height - svg_edge_inset_px, global_bounds.y_max + padding_structural
         )
-        # Top (y_min): hairline - varies per slice to minimize material
+        # Top (y_min): always hairline - varies per slice to minimize material
         outer_y_min = max(svg_edge_inset_px, slice_bounds.y_min - padding_hairline)
 
         outer_bounds = Bounds(
@@ -343,11 +434,19 @@ class AlignmentFrame:
         )
 
         # Inner bounds = outer bounds inset by frame thickness per side
-        # Left/bottom: full thickness, top/right: hairline
+        if self._mirror:
+            # Mirrored: thick on right, hairline on left
+            inner_x_min = outer_x_min + HAIRLINE_WIDTH_PX  # left: hairline
+            inner_x_max = outer_x_max - self._thickness_px  # right: structural
+        else:
+            # Normal: thick on left, hairline on right
+            inner_x_min = outer_x_min + self._thickness_px  # left: structural
+            inner_x_max = outer_x_max - HAIRLINE_WIDTH_PX  # right: hairline
+
         inner_bounds = Bounds(
-            x_min=outer_x_min + self._thickness_px,  # left: structural
+            x_min=inner_x_min,
             y_min=outer_y_min + HAIRLINE_WIDTH_PX,  # top: hairline
-            x_max=outer_x_max - HAIRLINE_WIDTH_PX,  # right: hairline
+            x_max=inner_x_max,
             y_max=outer_y_max - self._thickness_px,  # bottom: structural
         )
 

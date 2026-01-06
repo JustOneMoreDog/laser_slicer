@@ -166,6 +166,7 @@ class SlicePacker:
         model_name: str,
         canvas_width_px: int,
         canvas_height_px: int,
+        merged_slices_dir: Path | None = None,
     ) -> None:
         """
         Save all packed sheets as SVG files.
@@ -175,6 +176,7 @@ class SlicePacker:
             model_name: Base name for the output files.
             canvas_width_px: Original canvas width in pixels.
             canvas_height_px: Original canvas height in pixels.
+            merged_slices_dir: If provided, save merged slice SVGs to this directory.
         """
         print("\n--- Generating Sheet SVGs ---")
 
@@ -187,6 +189,10 @@ class SlicePacker:
                 material_height_mm=self._material_height,
                 canvas_width_px=canvas_width_px,
                 canvas_height_px=canvas_height_px,
+                padding_mm=self._padding,
+                merged_slices_dir=merged_slices_dir,
             )
 
+        if merged_slices_dir is not None:
+            print(f"  Merged slices saved to {merged_slices_dir}")
         print(f"\nOutput: {output_dir}")

@@ -24,7 +24,7 @@ from numpy.typing import NDArray
 from relief_slicer.config import SlicerSettings
 from relief_slicer.packer import FramedSlice, SlicePacker
 from relief_slicer.render_context import DepthMapResult, RenderContext
-from relief_slicer.slicer import CameraSettings, MeshSlicer, get_slicer
+from relief_slicer.slicer import CameraSettings, MeshSlicer, SliceHalf, get_slicer
 from relief_slicer.svg import SvgGenerator
 from relief_slicer.svg.types import Bounds
 
@@ -153,6 +153,7 @@ class DepthResult:
 
     Attributes:
         index: Zero-based slice index.
+        half: Which half of the model this slice belongs to (LEFT, RIGHT, or FULL).
         geometry: PyVista mesh geometry for this slice.
         alpha_mask: Boolean mask indicating mesh presence.
         png_base64: Base64-encoded PNG data for embedding.
@@ -160,6 +161,7 @@ class DepthResult:
     """
 
     index: int
+    half: SliceHalf
     geometry: Any  # pv.PolyData - using Any to avoid pyvista import in type hints
     alpha_mask: NDArray[np.bool_]
     png_base64: str
@@ -235,7 +237,9 @@ def generate_depth_maps(ctx: PipelineContext, slicer: MeshSlicer) -> list[DepthR
         camera_settings=ctx.camera_settings,
     ) as render_ctx:
         for mesh_slice in slicer.generate_slices(ctx.settings.slice_thickness_mm):
-            print(f"[Pass 1] Processing Slice {mesh_slice.index}...")
+            print(
+                f"[Pass 1] Processing Slice {mesh_slice.index} ({mesh_slice.half.value})..."
+            )
 
             # Render depth map
             save_path = None
@@ -255,6 +259,7 @@ def generate_depth_maps(ctx: PipelineContext, slicer: MeshSlicer) -> list[DepthR
             results.append(
                 DepthResult(
                     index=mesh_slice.index,
+                    half=mesh_slice.half,
                     geometry=mesh_slice.geometry,
                     alpha_mask=depth_result.alpha_mask,
                     png_base64=depth_result.png_base64,
@@ -295,7 +300,11 @@ def generate_slice_data(
         # Maybe the user can add a per model override
         if result.index == 11 or result.index == 23:
             continue
-        print(f"[Pass 2] Processing Slice {result.index} - SVG Paths...")
+
+        # Determine if frame should be mirrored (right-half slices)
+        mirror_frame = result.half == SliceHalf.RIGHT
+        half_label = f"({result.half.value})" if result.half != SliceHalf.FULL else ""
+        print(f"[Pass 2] Processing Slice {result.index} {half_label} - SVG Paths...")
 
         # Calculate per-slice content bounds
         slice_bounds = get_content_bounds_from_mask(result.alpha_mask)
@@ -310,9 +319,11 @@ def generate_slice_data(
         )
 
         # Create frame - this calculates all bounds
+        # Mirror the frame for right-half slices (structural edge on right)
         frame = generator.create_frame(
             global_bounds=ctx.global_bounds,
             slice_bounds=slice_bounds,
+            mirror=mirror_frame,
         )
 
         # Save paths for debug mode
@@ -374,12 +385,16 @@ def pack_and_save(ctx: PipelineContext, slices: list[FramedSlice]) -> None:
         padding_mm=ctx.settings.slice_padding_mm,
     )
 
+    # Pass merged_slices_dir only when debug is enabled
+    merged_slices_dir = ctx.output_dir / "merged_slices" if ctx.settings.debug else None
+
     packer.pack(slices)
     packer.save(
         output_dir=ctx.output_dir,
         model_name=ctx.settings.input_stl.stem,
         canvas_width_px=ctx.canvas_width,
         canvas_height_px=ctx.canvas_height,
+        merged_slices_dir=merged_slices_dir,
     )
 
 

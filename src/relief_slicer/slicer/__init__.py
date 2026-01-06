@@ -16,7 +16,7 @@ Example:
     ...     process_slice(mesh_slice)
 """
 
-from relief_slicer.slicer.base import CameraSettings, MeshSlice, MeshSlicer
+from relief_slicer.slicer.base import CameraSettings, MeshSlice, MeshSlicer, SliceHalf
 from relief_slicer.slicer.right_to_left import RightToLeftSlicer
 from relief_slicer.slicer.split_half import SplitHalfSlicer
 
@@ -72,6 +72,7 @@ __all__ = [
     # Data Types
     "CameraSettings",
     "MeshSlice",
+    "SliceHalf",
     # Base Class
     "MeshSlicer",
     # Strategy Implementations

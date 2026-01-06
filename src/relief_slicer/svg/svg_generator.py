@@ -82,6 +82,7 @@ class SvgGenerator:
         self,
         global_bounds: Bounds,
         slice_bounds: Bounds,
+        mirror: bool = False,
     ) -> AlignmentFrame:
         """Create an alignment frame for the slice.
 
@@ -92,6 +93,8 @@ class SvgGenerator:
         Args:
             global_bounds: Global content bounds across all slices (for X alignment).
             slice_bounds: Per-slice content bounds (for Y top).
+            mirror: If True, mirror the L-frame (structural on right instead of left).
+                   Use True for right-half slices in split-half mode.
 
         Returns:
             AlignmentFrame with bounds calculated and frame geometry created.
@@ -112,6 +115,7 @@ class SvgGenerator:
             static_padding_px=self._config.static_padding_mm * self._pixel_per_mm,
             svg_edge_inset_px=self._config.svg_edge_inset_px,
             kerf_px=self._config.kerf_mm * self._pixel_per_mm,
+            mirror=mirror,
         )
         return frame
 

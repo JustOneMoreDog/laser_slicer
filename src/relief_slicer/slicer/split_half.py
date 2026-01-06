@@ -12,7 +12,7 @@ from typing import Generator
 
 import pyvista as pv
 
-from relief_slicer.slicer.base import MeshSlice, MeshSlicer
+from relief_slicer.slicer.base import MeshSlice, MeshSlicer, SliceHalf
 
 
 class SplitHalfSlicer(MeshSlicer):
@@ -47,6 +47,7 @@ class SplitHalfSlicer(MeshSlicer):
         """
         super().__init__(camera_margin=camera_margin)
         self._split_axis = split_axis
+        self._current_half: SliceHalf = SliceHalf.LEFT
 
     def generate_slices(
         self,
@@ -77,7 +78,9 @@ class SplitHalfSlicer(MeshSlicer):
         first_half, second_half = self.slice_mesh_in_half(axis=self._split_axis)
 
         # Process first half (positive side, rotation 90 - slices left to right)
-        print("--- Processing First Half ---")
+        # Golden angle faces RIGHT, so L-frame structural edge on LEFT is correct
+        print("--- Processing First Half (LEFT) ---")
+        self._current_half = SliceHalf.LEFT
         self._mesh = first_half
         self.orient_mesh(rotation=90)
         self._log_bounds("First half oriented")
@@ -85,7 +88,9 @@ class SplitHalfSlicer(MeshSlicer):
         yield from self._generate_slices_for_half(slice_thickness)
 
         # Process second half (negative side, rotation -90 - slices right to left)
-        print("--- Processing Second Half ---")
+        # Golden angle faces LEFT, so L-frame needs to be mirrored (structural on RIGHT)
+        print("--- Processing Second Half (RIGHT) ---")
+        self._current_half = SliceHalf.RIGHT
         self._mesh = second_half
         self.orient_mesh(rotation=-90)
         self._log_bounds("Second half oriented")
@@ -135,7 +140,11 @@ class SplitHalfSlicer(MeshSlicer):
 
             # Only yield non-empty slices
             if slice_geometry.n_points > 0:
-                yield MeshSlice(index=self.slice_index, geometry=slice_geometry)
+                yield MeshSlice(
+                    index=self.slice_index,
+                    geometry=slice_geometry,
+                    half=self._current_half,
+                )
 
             current_y += slice_thickness
             self.slice_index += 1
