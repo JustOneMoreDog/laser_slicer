@@ -20,7 +20,10 @@ from numpy.typing import NDArray
 from PIL import Image
 from shapely.geometry import LineString
 
+from relief_slicer.logging_config import get_logger
 from relief_slicer.slicer import CameraSettings
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -185,7 +188,7 @@ class RenderContext:
             save_path = Path(save_path)
             save_path.parent.mkdir(parents=True, exist_ok=True)
             img.save(save_path)
-            print(f"  [Depth] Saved to {save_path}")
+            logger.debug("  [Depth] Saved to %s", save_path)
 
         return DepthMapResult(
             grayscale=grayscale,

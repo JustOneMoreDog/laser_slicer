@@ -23,11 +23,14 @@ from numpy.typing import NDArray
 from shapely.geometry import LineString
 
 from relief_slicer.config import SlicerSettings
+from relief_slicer.logging_config import get_logger
 from relief_slicer.packer import FramedSlice, SlicePacker
 from relief_slicer.render_context import DepthMapResult, RenderContext
 from relief_slicer.slicer import CameraSettings, MeshSlicer, SliceHalf, get_slicer
 from relief_slicer.svg import SvgGenerator
 from relief_slicer.svg.bounds import Bounds
+
+logger = get_logger(__name__)
 
 
 def get_content_bounds_from_mask(alpha_mask: NDArray[np.bool_]) -> Bounds:
@@ -193,7 +196,7 @@ def setup_output_directories(ctx: PipelineContext) -> None:
         (output_dir / "svg_cutout").mkdir(parents=True, exist_ok=True)
         (output_dir / "merged_slices").mkdir(parents=True, exist_ok=True)
 
-    print(f"Initialized output directory: {output_dir}")
+    logger.info("Initialized output directory: %s", output_dir)
 
 
 def load_mesh(settings: SlicerSettings) -> MeshSlicer:
@@ -229,7 +232,7 @@ def generate_depth_maps(ctx: PipelineContext, slicer: MeshSlicer) -> list[DepthR
     Returns:
         List of DepthResult objects containing masks, PNG data, and silhouettes.
     """
-    print("\n--- Pass 1: Generating Depth Maps & Silhouettes ---")
+    logger.info("\n--- Pass 1: Generating Depth Maps & Silhouettes ---")
     results: list[DepthResult] = []
 
     with RenderContext(
@@ -241,8 +244,10 @@ def generate_depth_maps(ctx: PipelineContext, slicer: MeshSlicer) -> list[DepthR
         camera_distance=ctx.settings.camera_distance,
     ) as render_ctx:
         for mesh_slice in slicer.generate_slices(ctx.settings.slice_thickness_mm):
-            print(
-                f"[Pass 1] Processing Slice {mesh_slice.index} ({mesh_slice.half.value})..."
+            logger.info(
+                "[Pass 1] Processing Slice %d (%s)...",
+                mesh_slice.index,
+                mesh_slice.half.value,
             )
 
             # Render depth map
@@ -289,7 +294,7 @@ def generate_slice_data(
     Returns:
         List of FramedSlice objects ready for packing.
     """
-    print("\n--- Pass 2: Generating SVG Paths ---")
+    logger.info("\n--- Pass 2: Generating SVG Paths ---")
 
     if ctx.global_bounds is None:
         raise ValueError("global_bounds must be set before generating slice data")
@@ -308,7 +313,7 @@ def generate_slice_data(
         # Determine if frame should be mirrored (right-half slices)
         mirror_frame = result.half == SliceHalf.RIGHT
         half_label = f"({result.half.value})" if result.half != SliceHalf.FULL else ""
-        print(f"[Pass 2] Processing Slice {result.index} {half_label} - SVG Paths...")
+        logger.info("[Pass 2] Processing Slice %d %s - SVG Paths...", result.index, half_label)
 
         # Calculate per-slice content bounds
         slice_bounds = get_content_bounds_from_mask(result.alpha_mask)
@@ -382,7 +387,7 @@ def pack_and_save(ctx: PipelineContext, slices: list[FramedSlice]) -> None:
         ctx: Pipeline context.
         slices: List of FramedSlice objects to pack.
     """
-    print("\n--- Packing Slices ---")
+    logger.info("\n--- Packing Slices ---")
 
     packer = SlicePacker(
         material_width_mm=ctx.settings.material_width_mm,
@@ -423,7 +428,7 @@ def run_pipeline(settings: SlicerSettings) -> None:
         FileNotFoundError: If the input STL file is not found.
         ValueError: If no content is found in the mesh slices.
     """
-    print("--- Starting Relief Slicer ---")
+    logger.info("--- Starting Relief Slicer ---")
 
     # Load mesh
     slicer = load_mesh(settings)
@@ -431,11 +436,12 @@ def run_pipeline(settings: SlicerSettings) -> None:
     # Create pipeline context
     ctx = PipelineContext.from_settings(settings, slicer)
 
-    print(
-        f"Global Scale: {ctx.camera_settings.width_mm:.2f}mm x "
-        f"{ctx.camera_settings.height_mm:.2f}mm"
+    logger.info(
+        "Global Scale: %.2fmm x %.2fmm",
+        ctx.camera_settings.width_mm,
+        ctx.camera_settings.height_mm,
     )
-    print(f"Physical Scale: {ctx.pixel_per_mm:.2f} pixels per mm")
+    logger.info("Physical Scale: %.2f pixels per mm", ctx.pixel_per_mm)
 
     # Setup output directories
     setup_output_directories(ctx)
@@ -444,17 +450,21 @@ def run_pipeline(settings: SlicerSettings) -> None:
     depth_results = generate_depth_maps(ctx, slicer)
 
     # Calculate global content bounds
-    print("\n--- Calculating Global Content Bounds ---")
+    logger.info("\n--- Calculating Global Content Bounds ---")
     all_masks = [r.alpha_mask for r in depth_results]
     ctx.global_bounds = compute_global_content_bounds(all_masks)
 
-    print(
-        f"Content bounds: ({ctx.global_bounds.x_min}, {ctx.global_bounds.y_min}) "
-        f"to ({ctx.global_bounds.x_max}, {ctx.global_bounds.y_max}) pixels"
+    logger.info(
+        "Content bounds: (%d, %d) to (%d, %d) pixels",
+        ctx.global_bounds.x_min,
+        ctx.global_bounds.y_min,
+        ctx.global_bounds.x_max,
+        ctx.global_bounds.y_max,
     )
-    print(
-        f"Content size: {ctx.global_bounds.width / ctx.pixel_per_mm:.2f}mm x "
-        f"{ctx.global_bounds.height / ctx.pixel_per_mm:.2f}mm"
+    logger.info(
+        "Content size: %.2fmm x %.2fmm",
+        ctx.global_bounds.width / ctx.pixel_per_mm,
+        ctx.global_bounds.height / ctx.pixel_per_mm,
     )
 
     # Pass 2: Generate SVG paths and build SliceData
@@ -463,4 +473,4 @@ def run_pipeline(settings: SlicerSettings) -> None:
     # Pack and save
     pack_and_save(ctx, slices)
 
-    print("\n--- Slicing Complete ---")
+    logger.info("\n--- Slicing Complete ---")

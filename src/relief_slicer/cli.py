@@ -10,8 +10,11 @@ import argparse
 from pathlib import Path
 
 from relief_slicer.config import SlicerSettings, list_available_lasers
+from relief_slicer.logging_config import configure_logging, get_logger
 from relief_slicer.pipeline import run_pipeline
 from relief_slicer.slicer import list_strategies
+
+logger = get_logger(__name__)
 
 
 def parse_args(argv: list[str] | None = None) -> SlicerSettings:
@@ -112,7 +115,7 @@ def parse_args(argv: list[str] | None = None) -> SlicerSettings:
 
     # Print config loading messages
     for msg in config_messages:
-        print(f"[Config] {msg}")
+        logger.info("[Config] %s", msg)
 
     # Apply CLI overrides (CLI args take highest priority)
     overrides: dict[str, object] = {
@@ -139,6 +142,7 @@ def parse_args(argv: list[str] | None = None) -> SlicerSettings:
 def main() -> None:
     """CLI entry point."""
     settings = parse_args()
+    configure_logging(debug=settings.debug)
     run_pipeline(settings)
 
 

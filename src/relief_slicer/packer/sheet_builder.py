@@ -10,7 +10,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from relief_slicer.logging_config import get_logger
 from relief_slicer.packer.types import PackedSheet, PackedSlice
+
+logger = get_logger(__name__)
 
 
 def build_sheet_svg(
@@ -405,4 +408,4 @@ def save_sheet_svg(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(svg_content)
 
-    print(f"  [Sheet {sheet.bin_index:03d}] Saved to {output_path}")
+    logger.info("  [Sheet %03d] Saved to %s", sheet.bin_index, output_path)

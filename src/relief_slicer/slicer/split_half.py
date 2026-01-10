@@ -12,7 +12,10 @@ from typing import Generator
 
 import pyvista as pv
 
+from relief_slicer.logging_config import get_logger
 from relief_slicer.slicer.base import MeshSlice, MeshSlicer, SliceHalf
+
+logger = get_logger(__name__)
 
 
 class SplitHalfSlicer(MeshSlicer):
@@ -81,7 +84,7 @@ class SplitHalfSlicer(MeshSlicer):
 
         # Process first half (positive side, rotation 90 - slices left to right)
         # Golden angle faces RIGHT, so L-frame structural edge on LEFT is correct
-        print("--- Processing First Half (LEFT) ---")
+        logger.info("--- Processing First Half (LEFT) ---")
         self._current_half = SliceHalf.LEFT
         self._mesh = first_half
         self.orient_mesh(rotation=90)
@@ -91,7 +94,7 @@ class SplitHalfSlicer(MeshSlicer):
 
         # Process second half (negative side, rotation -90 - slices right to left)
         # Golden angle faces LEFT, so L-frame needs to be mirrored (structural on RIGHT)
-        print("--- Processing Second Half (RIGHT) ---")
+        logger.info("--- Processing Second Half (RIGHT) ---")
         self._current_half = SliceHalf.RIGHT
         self._mesh = second_half
         self.orient_mesh(rotation=-90)

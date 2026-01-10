@@ -12,8 +12,11 @@ from pathlib import Path
 
 import rectpack
 
+from relief_slicer.logging_config import get_logger
 from relief_slicer.packer.sheet_builder import save_sheet_svg
 from relief_slicer.packer.types import FramedSlice, PackedSheet, PackedSlice
+
+logger = get_logger(__name__)
 
 
 class SlicePacker:
@@ -142,17 +145,18 @@ class SlicePacker:
             ]
             self._sheets.append(PackedSheet(bin_index=bin_idx, slices=packed_slices))
 
-        print(f"Packed {len(slices)} slices into {self.num_sheets} sheets")
+        logger.info("Packed %d slices into %d sheets", len(slices), self.num_sheets)
 
         # Check for high bin count and warn
         if self.num_sheets >= self._bin_warning_threshold:
-            print(
-                f"\nWARNING: This model will require {self.num_sheets} pieces of material.\n"
-                f"Ideally you would want it to be closer to 5.\n"
-                f"Increasing the slice thickness and/or decreasing model size "
-                f"will both help reduce the material usage.\n"
-                f"I suggest you start with increasing slice thickness. "
-                f"You can use --debug to see what these thicker slices will look like."
+            logger.warning(
+                "\nWARNING: This model will require %d pieces of material.\n"
+                "Ideally you would want it to be closer to 5.\n"
+                "Increasing the slice thickness and/or decreasing model size "
+                "will both help reduce the material usage.\n"
+                "I suggest you start with increasing slice thickness. "
+                "You can use --debug to see what these thicker slices will look like.",
+                self.num_sheets,
             )
             response = input("Do you want to continue? [y/N]: ")
             if response.lower() != "y":
@@ -176,7 +180,7 @@ class SlicePacker:
             canvas_height_px: Original canvas height in pixels.
             merged_slices_dir: If provided, save merged slice SVGs to this directory.
         """
-        print("\n--- Generating Sheet SVGs ---")
+        logger.info("\n--- Generating Sheet SVGs ---")
 
         for sheet in self._sheets:
             output_path = output_dir / f"{model_name}_{sheet.bin_index:03d}.svg"
@@ -192,5 +196,5 @@ class SlicePacker:
             )
 
         if merged_slices_dir is not None:
-            print(f"  Merged slices saved to {merged_slices_dir}")
-        print(f"\nOutput: {output_dir}")
+            logger.debug("  Merged slices saved to %s", merged_slices_dir)
+        logger.info("\nOutput: %s", output_dir)

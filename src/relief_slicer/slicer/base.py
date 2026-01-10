@@ -17,6 +17,10 @@ import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 
+from relief_slicer.logging_config import get_logger
+
+logger = get_logger(__name__)
+
 
 # =============================================================================
 # Data Types
@@ -139,7 +143,7 @@ class MeshSlicer(ABC):
         if not model_path.exists():
             raise FileNotFoundError(f"Model not found: '{model_path}'")
 
-        print(f"Loading {file_path}...")
+        logger.info("Loading %s...", file_path)
         loaded_mesh = pv.read(model_path)
 
         if not isinstance(loaded_mesh, pv.PolyData):
@@ -212,9 +216,9 @@ class MeshSlicer(ABC):
         negative_normal[axis_index] = -1.0
         negative_half = self._mesh.clip(normal=negative_normal, origin=center)
 
-        print(f"Mesh sliced in half along {axis.upper()}-axis")
-        print(f"  Negative half: {negative_half.n_points} points")
-        print(f"  Positive half: {positive_half.n_points} points")
+        logger.info("Mesh sliced in half along %s-axis", axis.upper())
+        logger.info("  Negative half: %d points", negative_half.n_points)
+        logger.info("  Positive half: %d points", positive_half.n_points)
 
         return positive_half, negative_half
 
@@ -297,7 +301,7 @@ class MeshSlicer(ABC):
 
     def _log_bounds(self, message: str) -> None:
         """
-        Log the current mesh bounds to stdout.
+        Log the current mesh bounds.
 
         Args:
             message: A descriptive message to prefix the bounds output.
@@ -306,9 +310,13 @@ class MeshSlicer(ABC):
             return
 
         b = self._mesh.bounds
-        print(
-            f"{message}. Bounds: "
-            f"X[{b[0]:.2f}, {b[1]:.2f}] "
-            f"Y[{b[2]:.2f}, {b[3]:.2f}] "
-            f"Z[{b[4]:.2f}, {b[5]:.2f}]"
+        logger.info(
+            "%s. Bounds: X[%.2f, %.2f] Y[%.2f, %.2f] Z[%.2f, %.2f]",
+            message,
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            b[4],
+            b[5],
         )

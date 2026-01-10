@@ -13,12 +13,15 @@ from numpy.typing import NDArray
 from shapely.ops import linemerge
 
 from relief_slicer.config import SlicerSettings
+from relief_slicer.logging_config import get_logger
 from relief_slicer.svg.alignment_frame import AlignmentFrame
 from relief_slicer.svg.converter import MaskToPolygonConverter
 from relief_slicer.svg.frame_config import FrameConfig, FrameConfigBuilder
 from relief_slicer.svg.text_to_geometry import slice_number_to_paths
 from relief_slicer.svg.bounds import Bounds
 from relief_slicer.svg.writer import SvgWriter
+
+logger = get_logger(__name__)
 
 
 class SvgGenerator:
@@ -157,7 +160,7 @@ class SvgGenerator:
 
         if save_path:
             self._writer.write_svg_from_paths(paths, save_path, stroke_color="blue")
-            print(f"  [SVG Detail] Saved to {save_path}")
+            logger.info("  [SVG Detail] Saved to %s", save_path)
 
         return paths
 
@@ -201,6 +204,6 @@ class SvgGenerator:
 
         if save_path:
             self._writer.write_svg_from_paths(paths, save_path, stroke_color="red")
-            print(f"  [SVG Cutout] Saved to {save_path}")
+            logger.info("  [SVG Cutout] Saved to %s", save_path)
 
         return paths
