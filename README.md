@@ -100,6 +100,43 @@ Each SVG contains three layers:
 - **Score lines** — for surface detail
 - **Cut path** — for cutting out the slice shape
 
+## Glossary
+
+These terms are used throughout the codebase:
+
+| Term | Description |
+|------|-------------|
+| **frame_bounds** | Outer boundary of the alignment L-frame (same as outer_bounds) |
+| **outer_bounds** | Outer boundary of the alignment frame |
+| **inner_bounds** | Boundary inside the frame where content sits |
+| **content_bounds** | Bounding box of the actual slice content pixels (same as slice_bounds) |
+| **slice_bounds** | Bounding box of the actual slice content |
+| **global_bounds** | Maximum bounds across all slices, used to ensure consistent framing |
+| **pixel_per_mm** | Scale factor converting millimeters to canvas pixels |
+| **kerf** | Width of material removed by the laser beam |
+| **bridge** | Thin connection between disconnected content islands and the frame |
+| **peg_hole** | Square alignment holes in the L-frame corners |
+
+## Advanced Configuration
+
+### Skipping Slices
+
+Some models produce debris-only slices that don't need to be cut. Configure `skip_slices` in your model YAML:
+
+```yaml
+# models/mymodel.yaml
+skip_slices: [11, 23]  # Skip these slice indices entirely
+```
+
+### Full-Depth Slices
+
+For base or cap slices that need the full model depth instead of just the slice thickness:
+
+```yaml
+# models/mymodel.yaml
+full_depth_slices: [0, 14, 15, 29]  # Render with full depth
+```
+
 ## xTool P2S 55W CO2 Settings
 
 | Layer | Type | Speed | Power | Notes |
