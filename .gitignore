@@ -1,9 +1,11 @@
-# Byte-compiled / optimized / DLL files
 __pycache__/
-artifacts
-bkup
 venv
 output_slices/**/*
 !output_slices/.keep
 *.code-workspace
 .idea
+*.egg-info
+debug
+# Model configs are user-specific (keep the directory but ignore contents)
+models/*
+!models/.keep

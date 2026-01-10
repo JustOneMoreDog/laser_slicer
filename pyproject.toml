@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "relief-slicer"
+version = "0.1.0"
+description = "A tool for slicing 3D meshes into layers for laser relief engraving"
+readme = "README.md"
+license = { text = "CC BY-NC-SA 4.0" }
+requires-python = ">=3.10"
+
+dependencies = [
+    "matplotlib>=3.10",
+    "numpy>=2.0",
+    "pillow>=12.0",
+    "pydantic>=2.0",
+    "pyvista>=0.46",
+    "pyyaml>=6.0",
+    "rectpack>=0.2.2",
+    "scikit-image>=0.24",
+    "shapely>=2.1",
+    "vtk>=9.5",
+]
+
+[project.scripts]
+relief-slicer = "relief_slicer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pylance]
+typeCheckingMode = "standard"
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true

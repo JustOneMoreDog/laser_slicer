@@ -1,0 +1,17 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Relief Slicer: CLI",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "relief_slicer.cli",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "args": ["--input-stl", "terminator_large.stl", "--material-width", "290", "--material-height", "1200"]
+        }
+    ]
+}
