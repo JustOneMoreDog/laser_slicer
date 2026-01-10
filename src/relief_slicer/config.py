@@ -344,6 +344,3 @@ def _list_available_lasers() -> list[str]:
 def list_available_lasers() -> list[str]:
     """List available laser profiles."""
     return _list_available_lasers()
-
-
-

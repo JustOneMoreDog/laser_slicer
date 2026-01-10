@@ -118,31 +118,38 @@ def slice_number_to_paths(
     frame_x_max: float,
     frame_y_min: float,
     frame_thickness_px: float,
-    mirror: bool,
+    padding_ratio: float = 0.3,
+    size_ratio: float = 0.5,
+    mirror: bool = False,
 ) -> list[str]:
     """
-    Generate SVG path strings for a slice number positioned in the top-left corner.
+    Generate SVG path strings for a slice number positioned on the frame.
 
     Args:
-        slice_index: The slice index (0-based internally).
+        slice_index: The slice index (0-based internally, displayed as-is).
         frame_x_min: Left edge X coordinate of the frame.
+        frame_x_max: Right edge X coordinate of the frame.
         frame_y_min: Top edge Y coordinate of the frame.
         frame_thickness_px: Frame thickness in pixels (used for sizing/positioning).
-        one_based: If True, display as 1-based (slice 0 shows as "01").
+        padding_ratio: Padding around text as ratio of frame thickness (0.0-1.0).
+        size_ratio: Text size as ratio of frame thickness (0.0-1.0).
+        mirror: If True, position text on right pillar instead of left.
 
     Returns:
         List of SVG path 'd' attribute strings.
     """
-    # Display number (1-based for human readability)
+    # Display number (0-padded, 2 digits)
     text = f"{slice_index:02d}"
 
-    # Position on the left pillar of the frame, below the top bar
-    padding = (frame_thickness_px * 0.7) if mirror else (frame_thickness_px * 0.3)
+    # Position on the pillar of the frame, below the top bar
+    # Mirror swaps which side has the structural pillar
+    mirrored_padding_ratio = 1.0 - padding_ratio
+    padding = frame_thickness_px * (mirrored_padding_ratio if mirror else padding_ratio)
     x = (frame_x_max - padding) if mirror else (frame_x_min + padding)
     y = frame_y_min + padding  # Below the top bar
 
-    # Size relative to frame thickness (slightly smaller to fit nicely)
-    size_px = frame_thickness_px * 0.5
+    # Size relative to frame thickness
+    size_px = frame_thickness_px * size_ratio
 
     linestrings = text_to_linestrings(
         text=text,

@@ -15,6 +15,7 @@ from shapely.ops import linemerge
 from relief_slicer.config import SlicerSettings
 from relief_slicer.svg.alignment_frame import AlignmentFrame
 from relief_slicer.svg.converter import MaskToPolygonConverter
+from relief_slicer.svg.frame_config import FrameConfig, FrameConfigBuilder
 from relief_slicer.svg.text_to_geometry import slice_number_to_paths
 from relief_slicer.svg.bounds import Bounds
 from relief_slicer.svg.writer import SvgWriter
@@ -64,11 +65,13 @@ class SvgGenerator:
         self._pixel_per_mm = pixel_per_mm
         self._silhouette_lines = silhouette_lines
 
+        # Build FrameConfig once - centralizes all pixel conversions
+        self._frame_config = FrameConfigBuilder(config, pixel_per_mm).build()
+
         # Initialize mask converter with its own bridge creator
-        bridge_thickness_px = self._config.bridge_thickness_mm * pixel_per_mm
         self._converter = MaskToPolygonConverter(
-            bridge_thickness_px=bridge_thickness_px,
-            bridge_overlap_px=self._config.bridge_overlap_px,
+            bridge_thickness_px=self._frame_config.bridge_thickness_px,
+            bridge_overlap_px=self._frame_config.bridge_overlap_px,
             min_polygon_area_px=self._config.min_polygon_area_px,
         )
 
@@ -77,6 +80,11 @@ class SvgGenerator:
             canvas_height=canvas_height,
             stroke_width=self._config.stroke_width,
         )
+
+    @property
+    def frame_config(self) -> FrameConfig:
+        """Get the frame configuration (for external use if needed)."""
+        return self._frame_config
 
     def create_frame(
         self,
@@ -99,22 +107,12 @@ class SvgGenerator:
         Returns:
             AlignmentFrame with bounds calculated and frame geometry created.
         """
-        frame_thickness_px = self._config.border_frame_thickness_mm * self._pixel_per_mm
-        frame = AlignmentFrame(
-            frame_thickness_px=frame_thickness_px,
-            peg_hole_size_px=(self._config.peg_hole_size_mm * self._pixel_per_mm)
-            + (self._config.kerf_mm * self._pixel_per_mm),
-            bridge_thickness_px=self._config.bridge_thickness_mm * self._pixel_per_mm,
-            bridge_overlap_px=self._config.bridge_overlap_px,
-        )
+        frame = AlignmentFrame(self._frame_config)
         frame.create_l_frame(
             global_bounds=global_bounds,
             slice_bounds=slice_bounds,
             canvas_width=self._width,
             canvas_height=self._height,
-            static_padding_px=self._config.static_padding_mm * self._pixel_per_mm,
-            svg_edge_inset_px=self._config.svg_edge_inset_px,
-            kerf_px=self._config.kerf_mm * self._pixel_per_mm,
             mirror=mirror,
         )
         return frame
@@ -131,6 +129,7 @@ class SvgGenerator:
         Args:
             slice_index: Zero-based slice index (displayed as 1-based).
             frame: AlignmentFrame with bounds (from create_frame).
+            mirror: If True, position slice number for mirrored frame.
             save_path: If provided, also saves SVG to this path.
 
         Returns:
@@ -144,13 +143,14 @@ class SvgGenerator:
             paths.extend(self._writer.geometry_to_paths(merged_geometry))
 
         # Add slice number positioned on the frame
-        frame_thickness_px = self._config.border_frame_thickness_mm * self._pixel_per_mm
         slice_number_paths = slice_number_to_paths(
             slice_index=slice_index,
             frame_x_min=frame.outer_bounds.x_min,
             frame_x_max=frame.outer_bounds.x_max,
             frame_y_min=frame.outer_bounds.y_min,
-            frame_thickness_px=frame_thickness_px,
+            frame_thickness_px=self._frame_config.frame_thickness_px,
+            padding_ratio=self._frame_config.slice_number_padding_ratio,
+            size_ratio=self._frame_config.slice_number_size_ratio,
             mirror=mirror,
         )
         paths.extend(slice_number_paths)
@@ -192,9 +192,8 @@ class SvgGenerator:
         unified = frame.connect_frame_to_slice(slice_body)
 
         # Step 3: Apply kerf compensation
-        if self._config.kerf_mm > 0:
-            kerf_px = self._config.kerf_mm * self._pixel_per_mm
-            unified = unified.buffer(kerf_px / 2)
+        if self._frame_config.kerf_px > 0:
+            unified = unified.buffer(self._frame_config.kerf_px / 2)
 
         # Step 4: Convert to SVG paths
         final_cut_lines = unified.boundary
