@@ -228,6 +228,24 @@ class SlicerSettings(BaseModel):
         description="Size of slice number as ratio of available space.",
     )
 
+    # === Per-Model Slice Control ===
+
+    skip_slices: list[int] = Field(
+        default_factory=list,
+        description=(
+            "Slice indices to skip during processing. "
+            "Useful for debris-only slices that don't need output."
+        ),
+    )
+
+    full_depth_slices: list[int] = Field(
+        default_factory=list,
+        description=(
+            "Slice indices to render with full model depth instead of slice thickness. "
+            "Use -1 for the last slice. Useful for base or cap slices."
+        ),
+    )
+
     class Config:
         """Pydantic config."""
 

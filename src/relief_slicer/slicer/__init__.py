@@ -30,6 +30,7 @@ _STRATEGIES: dict[str, type[MeshSlicer]] = {
 def get_slicer(
     strategy: str = "split-half",
     camera_margin: float = MeshSlicer.DEFAULT_CAMERA_MARGIN,
+    full_depth_slices: list[int] | None = None,
 ) -> MeshSlicer:
     """
     Factory function to get a slicer by strategy name.
@@ -39,6 +40,8 @@ def get_slicer(
                   - "split-half": Split mesh in half, slice each from exterior
                   - "right-to-left": Simple sequential slicing
         camera_margin: Margin multiplier for camera viewport.
+        full_depth_slices: Slice indices to render with full depth instead
+                          of slice thickness. Use -1 for the last slice.
 
     Returns:
         A MeshSlicer instance configured with the specified strategy.
@@ -55,7 +58,7 @@ def get_slicer(
         raise ValueError(f"Unknown strategy: '{strategy}'. Available: {available}")
 
     slicer_class = _STRATEGIES[strategy]
-    return slicer_class(camera_margin=camera_margin)
+    return slicer_class(camera_margin=camera_margin, full_depth_slices=full_depth_slices)
 
 
 def list_strategies() -> list[str]:

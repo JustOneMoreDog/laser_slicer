@@ -212,6 +212,7 @@ def load_mesh(settings: SlicerSettings) -> MeshSlicer:
     slicer = get_slicer(
         strategy=settings.slicing_strategy,
         camera_margin=settings.camera_margin,
+        full_depth_slices=settings.full_depth_slices,
     )
     slicer.load_mesh(settings.input_stl)
     return slicer
@@ -305,9 +306,9 @@ def generate_slice_data(
     slices: list[FramedSlice] = []
 
     for result in depth_results:
-        # TO-DO: We need a way to skip certain slices if they are just a bunch of debris
-        # Maybe the user can add a per model override
-        if result.index == 11 or result.index == 23:
+        # Skip slices specified in configuration (e.g., debris-only slices)
+        if result.index in settings.skip_slices:
+            logger.debug("Skipping slice %d (in skip_slices)", result.index)
             continue
 
         # Determine if frame should be mirrored (right-half slices)

@@ -40,6 +40,7 @@ class SplitHalfSlicer(MeshSlicer):
         self,
         camera_margin: float = MeshSlicer.DEFAULT_CAMERA_MARGIN,
         split_axis: str = "x",
+        full_depth_slices: list[int] | None = None,
     ) -> None:
         """
         Initialize the SplitHalfSlicer.
@@ -47,8 +48,9 @@ class SplitHalfSlicer(MeshSlicer):
         Args:
             camera_margin: Margin multiplier for camera viewport.
             split_axis: The axis to split the mesh along ('x', 'y', or 'z').
+            full_depth_slices: Slice indices to render with full depth.
         """
-        super().__init__(camera_margin=camera_margin)
+        super().__init__(camera_margin=camera_margin, full_depth_slices=full_depth_slices)
         self._split_axis = split_axis
         self._current_half: SliceHalf = SliceHalf.LEFT
 
@@ -129,13 +131,10 @@ class SplitHalfSlicer(MeshSlicer):
         current_y = y_min
 
         while current_y < y_max:
-            # To Do
-            # add model configuration for configuring the depth on a per slice basis
-            depth = (
-                y_max
-                if self.slice_index in [8, 9, 10, 20, 21, 22]
-                else current_y + slice_thickness
-            )
+            # Use full depth if slice index is in full_depth_slices list
+            use_full_depth = self.slice_index in self._full_depth_slices
+            depth = y_max if use_full_depth else current_y + slice_thickness
+
             # Define clip box: [xmin, xmax, ymin, ymax, zmin, zmax]
             clip_bounds: list[float] = [
                 bounds[0],

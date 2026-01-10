@@ -103,16 +103,23 @@ class MeshSlicer(ABC):
 
     DEFAULT_CAMERA_MARGIN: float = 1.25  # 25% margin for border frame
 
-    def __init__(self, camera_margin: float = DEFAULT_CAMERA_MARGIN) -> None:
+    def __init__(
+        self,
+        camera_margin: float = DEFAULT_CAMERA_MARGIN,
+        full_depth_slices: list[int] | None = None,
+    ) -> None:
         """
         Initialize the MeshSlicer.
 
         Args:
             camera_margin: Margin multiplier for camera viewport. 1.25 = 25%
                           extra space around the model for frame/padding.
+            full_depth_slices: Slice indices to render with full depth instead
+                              of slice thickness. Use -1 for the last slice.
         """
         self._mesh: pv.PolyData | None = None
         self._camera_margin = camera_margin
+        self._full_depth_slices = full_depth_slices or []
         self.slice_index: int = 0
 
     @property

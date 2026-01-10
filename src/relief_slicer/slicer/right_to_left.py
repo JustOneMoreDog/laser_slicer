@@ -58,12 +58,16 @@ class RightToLeftSlicer(MeshSlicer):
         current_y = y_min
 
         while current_y < y_max:
+            # Use full depth if slice index is in full_depth_slices list
+            use_full_depth = self.slice_index in self._full_depth_slices
+            depth = y_max if use_full_depth else current_y + slice_thickness
+
             # Define clip box: [xmin, xmax, ymin, ymax, zmin, zmax]
             clip_bounds: list[float] = [
                 bounds[0],
                 bounds[1],
                 current_y,
-                current_y + slice_thickness,
+                depth,
                 bounds[4],
                 bounds[5],
             ]
