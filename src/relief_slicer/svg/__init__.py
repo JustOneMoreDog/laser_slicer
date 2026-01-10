@@ -27,11 +27,9 @@ Example:
 """
 
 from relief_slicer.svg.svg_generator import SvgGenerator
-from relief_slicer.svg.types import Bounds, CanvasDimensions, FramedSlice
+from relief_slicer.svg.bounds import Bounds
 
 __all__ = [
     "Bounds",
-    "CanvasDimensions",
-    "FramedSlice",
     "SvgGenerator",
 ]

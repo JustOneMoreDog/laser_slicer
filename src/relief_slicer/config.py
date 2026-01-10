@@ -157,6 +157,77 @@ class SlicerSettings(BaseModel):
         description="SVG stroke width for paths (as string for SVG compatibility).",
     )
 
+    # === Depth Processing Settings ===
+
+    contrast_gamma: float = Field(
+        default=1.5,
+        ge=0.1,
+        description="Gamma correction for depth map contrast enhancement.",
+    )
+
+    clip_bottom_percent: float = Field(
+        default=0.05,
+        ge=0.0,
+        le=0.5,
+        description="Percentage of depth values to clip from bottom for contrast.",
+    )
+
+    camera_distance: float = Field(
+        default=1000.0,
+        ge=100.0,
+        description="Distance from camera to model center for depth rendering.",
+    )
+
+    # === Packer Settings ===
+
+    max_bins: int = Field(
+        default=10000,
+        ge=1,
+        description="Maximum number of material sheets to create.",
+    )
+
+    bin_warning_threshold: int = Field(
+        default=10,
+        ge=1,
+        description="Warn user if more than this many sheets are needed.",
+    )
+
+    # === Frame Position Settings ===
+
+    hairline_width_px: int = Field(
+        default=1,
+        ge=1,
+        description="Width of hairline cuts in the L-frame in pixels.",
+    )
+
+    peg_position_ratio: float = Field(
+        default=0.75,
+        ge=0.0,
+        le=1.0,
+        description="Position of peg holes along frame edge (0.0-1.0).",
+    )
+
+    bridge_position_ratios: tuple[float, float] = Field(
+        default=(0.10, 0.50),
+        description="Positions of bridges along frame edge as ratios.",
+    )
+
+    # === Slice Number Text Settings ===
+
+    slice_number_padding_ratio: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=1.0,
+        description="Padding around slice number as ratio of frame thickness.",
+    )
+
+    slice_number_size_ratio: float = Field(
+        default=0.5,
+        ge=0.1,
+        le=1.0,
+        description="Size of slice number as ratio of available space.",
+    )
+
     class Config:
         """Pydantic config."""
 
@@ -221,20 +292,6 @@ class SlicerSettings(BaseModel):
 
         return settings, messages
 
-    def to_yaml(self, path: Path) -> None:
-        """
-        Export current settings as YAML template.
-
-        Useful for creating new laser profiles or model overrides.
-        """
-        with open(path, "w") as f:
-            yaml.dump(
-                self.model_dump(exclude_none=True),
-                f,
-                default_flow_style=False,
-                sort_keys=False,
-            )
-
 
 # =============================================================================
 # Helper Functions
@@ -276,24 +333,17 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return result
 
 
-def list_available_lasers() -> list[str]:
-    """List available laser profiles."""
+def _list_available_lasers() -> list[str]:
+    """List available laser profiles (internal helper)."""
     if not LASERS_DIR.exists():
         return []
     return sorted(p.stem for p in LASERS_DIR.glob("*.yaml"))
 
 
-def list_available_models() -> list[str]:
-    """List available model overrides."""
-    if not MODELS_DIR.exists():
-        return []
-    return sorted(p.stem for p in MODELS_DIR.glob("*.yaml") if p.name != ".keep")
+# Public function kept for cli.py help text
+def list_available_lasers() -> list[str]:
+    """List available laser profiles."""
+    return _list_available_lasers()
 
 
-# =============================================================================
-# Backwards Compatibility
-# =============================================================================
 
-# Alias for code that still imports SvgSettings
-# TODO: Remove after all code is updated
-SvgSettings = SlicerSettings

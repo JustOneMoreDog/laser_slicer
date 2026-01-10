@@ -71,6 +71,8 @@ class SplitHalfSlicer(MeshSlicer):
         if self._mesh is None:
             raise ValueError("No mesh loaded.")
 
+        self.slice_index = 0  # Reset for each run
+
         # Store original mesh reference
         original_mesh = self._mesh
 

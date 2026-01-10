@@ -16,17 +16,18 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import numpy as np
+import pyvista as pv
 from numpy.typing import NDArray
+from shapely.geometry import LineString
 
 from relief_slicer.config import SlicerSettings
 from relief_slicer.packer import FramedSlice, SlicePacker
 from relief_slicer.render_context import DepthMapResult, RenderContext
 from relief_slicer.slicer import CameraSettings, MeshSlicer, SliceHalf, get_slicer
 from relief_slicer.svg import SvgGenerator
-from relief_slicer.svg.types import Bounds
+from relief_slicer.svg.bounds import Bounds
 
 
 def get_content_bounds_from_mask(alpha_mask: NDArray[np.bool_]) -> Bounds:
@@ -162,10 +163,10 @@ class DepthResult:
 
     index: int
     half: SliceHalf
-    geometry: Any  # pv.PolyData - using Any to avoid pyvista import in type hints
+    geometry: pv.PolyData
     alpha_mask: NDArray[np.bool_]
     png_base64: str
-    silhouette_lines: Any  # list[LineString] | None
+    silhouette_lines: list[LineString]
 
 
 def setup_output_directories(ctx: PipelineContext) -> None:
@@ -235,6 +236,9 @@ def generate_depth_maps(ctx: PipelineContext, slicer: MeshSlicer) -> list[DepthR
         canvas_width=ctx.canvas_width,
         canvas_height=ctx.canvas_height,
         camera_settings=ctx.camera_settings,
+        contrast_gamma=ctx.settings.contrast_gamma,
+        clip_bottom_percent=ctx.settings.clip_bottom_percent,
+        camera_distance=ctx.settings.camera_distance,
     ) as render_ctx:
         for mesh_slice in slicer.generate_slices(ctx.settings.slice_thickness_mm):
             print(
@@ -384,6 +388,8 @@ def pack_and_save(ctx: PipelineContext, slices: list[FramedSlice]) -> None:
         material_width_mm=ctx.settings.material_width_mm,
         material_height_mm=ctx.settings.material_height_mm,
         padding_mm=ctx.settings.slice_padding_mm,
+        max_bins=ctx.settings.max_bins,
+        bin_warning_threshold=ctx.settings.bin_warning_threshold,
     )
 
     # Pass merged_slices_dir only when debug is enabled

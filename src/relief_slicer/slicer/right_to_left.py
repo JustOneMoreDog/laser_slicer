@@ -52,6 +52,7 @@ class RightToLeftSlicer(MeshSlicer):
         if self._mesh is None:
             raise ValueError("No mesh loaded.")
 
+        self.slice_index = 0  # Reset for each run
         bounds = self._mesh.bounds
         y_min, y_max = bounds[2], bounds[3]
         current_y = y_min

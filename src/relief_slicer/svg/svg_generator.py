@@ -12,11 +12,11 @@ import numpy as np
 from numpy.typing import NDArray
 from shapely.ops import linemerge
 
-from relief_slicer.config import SvgSettings
+from relief_slicer.config import SlicerSettings
 from relief_slicer.svg.alignment_frame import AlignmentFrame
 from relief_slicer.svg.converter import MaskToPolygonConverter
 from relief_slicer.svg.text_to_geometry import slice_number_to_paths
-from relief_slicer.svg.types import Bounds
+from relief_slicer.svg.bounds import Bounds
 from relief_slicer.svg.writer import SvgWriter
 
 
@@ -47,7 +47,7 @@ class SvgGenerator:
         canvas_height: int,
         pixel_per_mm: float,
         silhouette_lines: list,
-        config: SvgSettings,
+        config: SlicerSettings,
     ) -> None:
         """Initialize the SVG generator.
 

@@ -11,7 +11,7 @@ from shapely.geometry import Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
 from relief_slicer.svg.bridges import BridgeCreator
-from relief_slicer.svg.types import Bounds
+from relief_slicer.svg.bounds import Bounds
 
 
 # Width of the hairline edges (non-structural) in pixels

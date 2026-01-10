@@ -49,21 +49,20 @@ class RenderContext:
     - Silhouette extraction (edge lines for SVG paths)
 
     Example:
-        >>> with RenderContext(2048, 2048, camera_settings) as ctx:
+        >>> with RenderContext(2048, 2048, camera_settings, settings) as ctx:
         ...     for mesh_slice in slices:
         ...         depth = ctx.render_depth_map(mesh_slice.geometry)
         ...         lines = ctx.extract_silhouette_lines(mesh_slice.geometry)
     """
-
-    # Depth map processing parameters
-    CONTRAST_GAMMA: float = 1.5
-    CLIP_BOTTOM_PERCENT: float = 0.05
 
     def __init__(
         self,
         canvas_width: int,
         canvas_height: int,
         camera_settings: CameraSettings,
+        contrast_gamma: float = 1.5,
+        clip_bottom_percent: float = 0.05,
+        camera_distance: float = 1000.0,
     ) -> None:
         """
         Initialize the render context.
@@ -72,10 +71,16 @@ class RenderContext:
             canvas_width: Output canvas width in pixels.
             canvas_height: Output canvas height in pixels.
             camera_settings: Camera settings for consistent scaling.
+            contrast_gamma: Gamma correction for depth map contrast.
+            clip_bottom_percent: Percentage of depth values to clip from bottom.
+            camera_distance: Distance from camera to model center.
         """
         self._width = canvas_width
         self._height = canvas_height
         self._camera_settings = camera_settings
+        self._contrast_gamma = contrast_gamma
+        self._clip_bottom_percent = clip_bottom_percent
+        self._camera_distance = camera_distance
 
         # Create a single reusable plotter
         self._plotter = pv.Plotter(
@@ -109,7 +114,7 @@ class RenderContext:
 
         # Position camera along Y-axis, looking at the center
         cam_pos = self._camera_settings.center.copy()
-        cam_pos[1] -= 1000  # Move camera back along negative Y
+        cam_pos[1] -= self._camera_distance  # Move camera back along negative Y
         self._plotter.camera.position = cam_pos
 
         if for_depth:
@@ -211,9 +216,9 @@ class RenderContext:
         max_depth = valid_depth.max()
 
         # Clip bottom percentage to improve contrast
-        if self.CLIP_BOTTOM_PERCENT > 0:
+        if self._clip_bottom_percent > 0:
             total_range = max_depth - min_depth
-            clip_threshold = max_depth - (total_range * self.CLIP_BOTTOM_PERCENT)
+            clip_threshold = max_depth - (total_range * self._clip_bottom_percent)
             depth_raw = np.clip(depth_raw, min_depth, clip_threshold)
             valid_depth = depth_raw[valid_mask]
             min_depth = valid_depth.min()
@@ -230,8 +235,8 @@ class RenderContext:
         normalized = 1 - normalized
 
         # Apply gamma correction for contrast
-        if self.CONTRAST_GAMMA != 1.0:
-            normalized = np.power(normalized, self.CONTRAST_GAMMA)
+        if self._contrast_gamma != 1.0:
+            normalized = np.power(normalized, self._contrast_gamma)
 
         # Set background to black
         normalized[~valid_mask] = 0
@@ -266,7 +271,7 @@ class RenderContext:
         silhouette_mesh = pv.wrap(silhouette_filter.GetOutput())
 
         if silhouette_mesh.n_points < 2:
-            return None
+            return []
 
         lines_2d: list[LineString] = []
         lines_array = silhouette_mesh.lines

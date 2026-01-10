@@ -1,11 +1,22 @@
+# Byte-compiled / optimized / DLL files
 __pycache__/
+artifacts
+bkup
 venv
 output_slices/**/*
 !output_slices/.keep
 *.code-workspace
+<<<<<<< Updated upstream
+.idea
+=======
 .idea
 *.egg-info
 debug
 # Model configs are user-specific (keep the directory but ignore contents)
 models/*
 !models/.keep
+# Editor settings (keep locally but don't track)
+.vscode/
+# Debug SVG output
+slice_000.svg
+>>>>>>> Stashed changes

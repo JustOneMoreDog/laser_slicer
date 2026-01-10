@@ -134,8 +134,7 @@ def slice_number_to_paths(
         List of SVG path 'd' attribute strings.
     """
     # Display number (1-based for human readability)
-    display_num = slice_index + 1
-    text = f"{display_num:02d}"
+    text = f"{slice_index:02d}"
 
     # Position on the left pillar of the frame, below the top bar
     padding = (frame_thickness_px * 0.7) if mirror else (frame_thickness_px * 0.3)

@@ -7,8 +7,7 @@ on material sheets using 2D bin packing algorithms.
 
 from relief_slicer.packer.packer import SlicePacker
 from relief_slicer.packer.sheet_builder import build_sheet_svg, save_sheet_svg
-from relief_slicer.packer.types import PackedSheet, PackedSlice
-from relief_slicer.svg.types import FramedSlice
+from relief_slicer.packer.types import FramedSlice, PackedSheet, PackedSlice
 
 __all__ = [
     "FramedSlice",

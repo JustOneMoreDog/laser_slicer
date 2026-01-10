@@ -79,6 +79,7 @@ class TopDownSlicer(MeshSlicer):
         if self._mesh is None:
             raise ValueError("No mesh loaded.")
 
+        self.slice_index = 0  # Reset for each run
         bounds = self._mesh.bounds
         z_min, z_max = bounds[4], bounds[5]
 

@@ -13,15 +13,7 @@ from pathlib import Path
 import rectpack
 
 from relief_slicer.packer.sheet_builder import save_sheet_svg
-from relief_slicer.packer.types import PackedSheet, PackedSlice
-from relief_slicer.svg.types import FramedSlice
-
-
-# Maximum number of bins (material sheets) to create
-MAX_BINS = 10000
-
-# Warning threshold for number of bins
-BIN_WARNING_THRESHOLD = 10
+from relief_slicer.packer.types import FramedSlice, PackedSheet, PackedSlice
 
 
 class SlicePacker:
@@ -46,6 +38,8 @@ class SlicePacker:
         material_width_mm: float,
         material_height_mm: float,
         padding_mm: float = 1.0,
+        max_bins: int = 10000,
+        bin_warning_threshold: int = 10,
     ) -> None:
         """
         Initialize the slice packer.
@@ -54,10 +48,14 @@ class SlicePacker:
             material_width_mm: Width of material sheets in millimeters.
             material_height_mm: Height of material sheets in millimeters.
             padding_mm: Padding between slices and from material edges in millimeters.
+            max_bins: Maximum number of material sheets to create.
+            bin_warning_threshold: Warn user if more than this many sheets are needed.
         """
         self._material_width = material_width_mm
         self._material_height = material_height_mm
         self._padding = padding_mm
+        self._max_bins = max_bins
+        self._bin_warning_threshold = bin_warning_threshold
         self._sheets: list[PackedSheet] = []
 
     @property
@@ -96,8 +94,8 @@ class SlicePacker:
         effective_width = int(self._material_width - 2 * self._padding)
         effective_height = int(self._material_height - 2 * self._padding)
 
-        # Add bins (material sheets) - create MAX_BINS available
-        for _ in range(MAX_BINS):
+        # Add bins (material sheets) - create max_bins available
+        for _ in range(self._max_bins):
             packer.add_bin(effective_width, effective_height)
 
         # Add rectangles (slices) with padding between them
@@ -117,7 +115,7 @@ class SlicePacker:
             unpacked_count = len(slices) - len(all_rects)
             raise ValueError(
                 f"Could not pack all slices. {unpacked_count} slices did not fit "
-                f"in {MAX_BINS} sheets of {self._material_width}mm x {self._material_height}mm material."
+                f"in {self._max_bins} sheets of {self._material_width}mm x {self._material_height}mm material."
             )
 
         # Organize results by bin, offsetting coordinates by edge padding
@@ -147,7 +145,7 @@ class SlicePacker:
         print(f"Packed {len(slices)} slices into {self.num_sheets} sheets")
 
         # Check for high bin count and warn
-        if self.num_sheets >= BIN_WARNING_THRESHOLD:
+        if self.num_sheets >= self._bin_warning_threshold:
             print(
                 f"\nWARNING: This model will require {self.num_sheets} pieces of material.\n"
                 f"Ideally you would want it to be closer to 5.\n"

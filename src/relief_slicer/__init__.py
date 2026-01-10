@@ -16,7 +16,7 @@ Example:
     ...     process_slice(mesh_slice)
 """
 
-from relief_slicer.config import SlicerSettings, SvgSettings
+from relief_slicer.config import SlicerSettings
 from relief_slicer.packer import (
     FramedSlice,
     PackedSheet,
@@ -41,7 +41,7 @@ from relief_slicer.slicer import (
     list_strategies,
 )
 from relief_slicer.svg import SvgGenerator
-from relief_slicer.svg.types import Bounds
+from relief_slicer.svg.bounds import Bounds
 
 __version__ = "0.1.0"
 
@@ -58,7 +58,6 @@ __all__ = [
     "PipelineContext",
     "RenderContext",
     "SlicerSettings",
-    "SvgSettings",  # Alias for backwards compatibility
     # Slicer Classes
     "MeshSlicer",
     "RightToLeftSlicer",

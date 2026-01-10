@@ -148,15 +148,6 @@ class MeshSlicer(ABC):
         self._mesh = loaded_mesh
         self._log_bounds("Mesh loaded")
 
-    def set_mesh(self, mesh: pv.PolyData) -> None:
-        """
-        Set the mesh directly (for internal use during slicing).
-
-        Args:
-            mesh: The PyVista mesh to use.
-        """
-        self._mesh = mesh
-
     def orient_mesh(self, rotation: int = -90) -> None:
         """
         Center mesh at origin and rotate for side-profile viewing.
