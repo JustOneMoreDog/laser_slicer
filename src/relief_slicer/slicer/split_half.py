@@ -124,12 +124,19 @@ class SplitHalfSlicer(MeshSlicer):
         current_y = y_min
 
         while current_y < y_max:
+            # To Do
+            # add model configuration for configuring the depth on a per slice basis
+            depth = (
+                y_max
+                if self.slice_index in [8, 9, 10, 20, 21, 22]
+                else current_y + slice_thickness
+            )
             # Define clip box: [xmin, xmax, ymin, ymax, zmin, zmax]
             clip_bounds: list[float] = [
                 bounds[0],
                 bounds[1],
                 current_y,
-                current_y + slice_thickness,
+                depth,
                 bounds[4],
                 bounds[5],
             ]

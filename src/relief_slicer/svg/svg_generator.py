@@ -123,6 +123,7 @@ class SvgGenerator:
         self,
         slice_index: int,
         frame: AlignmentFrame,
+        mirror: bool,
         save_path: Path | None = None,
     ) -> list[str]:
         """Get silhouette detail lines with slice number as SVG path strings.
@@ -147,8 +148,10 @@ class SvgGenerator:
         slice_number_paths = slice_number_to_paths(
             slice_index=slice_index,
             frame_x_min=frame.outer_bounds.x_min,
+            frame_x_max=frame.outer_bounds.x_max,
             frame_y_min=frame.outer_bounds.y_min,
             frame_thickness_px=frame_thickness_px,
+            mirror=mirror,
         )
         paths.extend(slice_number_paths)
 

@@ -6,6 +6,7 @@ frames that hold slice content in place during laser cutting.
 
 from __future__ import annotations
 
+from shapely.geometry.base import BaseGeometry
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
@@ -280,31 +281,38 @@ class AlignmentFrame:
 
         # Subtract peg holes
         if self._peg_size_px > 0:
-            # Vertical edge peg holes: at 25% and 75% down the inner height
-            if self._mirror:
-                # Pegs on right pillar
-                pillar_peg_x = outer.x_max - self._thickness_px / 2
-            else:
-                # Pegs on left pillar
-                pillar_peg_x = outer.x_min + self._thickness_px / 2
+            frame = self._add_peg_holes_to_frame(frame, outer, inner)
 
-            # Top peg on vertical edge (25% down)
-            top_peg_y = inner.y_min + inner.height * 0.25
-            top_peg_hole = self._create_peg_hole(pillar_peg_x, top_peg_y)
+        return frame
 
-            # Bottom peg on vertical edge (75% down)
-            bottom_peg_y = inner.y_min + inner.height * 0.75
-            bottom_peg_hole = self._create_peg_hole(pillar_peg_x, bottom_peg_y)
+    def _add_peg_holes_to_frame(
+        self, frame: BaseGeometry, outer: Bounds, inner: Bounds
+    ) -> Polygon:
+        # Vertical edge peg holes: at 25% and 75% down the inner height
+        if self._mirror:
+            # Pegs on right pillar
+            pillar_peg_x = outer.x_max - self._thickness_px / 2
+        else:
+            # Pegs on left pillar
+            pillar_peg_x = outer.x_min + self._thickness_px / 2
 
-            # Center bottom peg (shared between halves for joining)
-            center_peg_x = (inner.x_min + inner.x_max) / 2
-            center_peg_y = outer.y_max - self._thickness_px / 2
-            center_peg_hole = self._create_peg_hole(center_peg_x, center_peg_y)
+        # We use y_max since the frames have different heights
+        # Top peg on vertical edge (25% down)
+        top_peg_y = inner.y_max - (inner.height * 0.75)
+        top_peg_hole = self._create_peg_hole(pillar_peg_x, top_peg_y)
 
-            frame = frame.difference(top_peg_hole)
-            frame = frame.difference(bottom_peg_hole)
-            frame = frame.difference(center_peg_hole)
+        # Bottom peg on vertical edge (75% down)
+        bottom_peg_y = inner.y_max - (inner.height * 0.25)
+        bottom_peg_hole = self._create_peg_hole(pillar_peg_x, bottom_peg_y)
 
+        # Center bottom peg (shared between halves for joining)
+        center_peg_x = (inner.x_min + inner.x_max) / 2
+        center_peg_y = outer.y_max - self._thickness_px / 2
+        center_peg_hole = self._create_peg_hole(center_peg_x, center_peg_y)
+
+        frame = frame.difference(top_peg_hole)
+        frame = frame.difference(bottom_peg_hole)
+        frame = frame.difference(center_peg_hole)
         return frame
 
     def _calculate_bridge_anchors(self, inner: Bounds) -> list[Point]:

@@ -115,9 +115,10 @@ def text_to_linestrings(
 def slice_number_to_paths(
     slice_index: int,
     frame_x_min: float,
+    frame_x_max: float,
     frame_y_min: float,
     frame_thickness_px: float,
-    one_based: bool = True,
+    mirror: bool,
 ) -> list[str]:
     """
     Generate SVG path strings for a slice number positioned in the top-left corner.
@@ -133,12 +134,12 @@ def slice_number_to_paths(
         List of SVG path 'd' attribute strings.
     """
     # Display number (1-based for human readability)
-    display_num = slice_index + 1 if one_based else slice_index
+    display_num = slice_index + 1
     text = f"{display_num:02d}"
 
     # Position on the left pillar of the frame, below the top bar
-    padding = frame_thickness_px * 0.3
-    x = frame_x_min + padding  # On the left pillar
+    padding = (frame_thickness_px * 0.7) if mirror else (frame_thickness_px * 0.3)
+    x = (frame_x_max - padding) if mirror else (frame_x_min + padding)
     y = frame_y_min + padding  # Below the top bar
 
     # Size relative to frame thickness (slightly smaller to fit nicely)

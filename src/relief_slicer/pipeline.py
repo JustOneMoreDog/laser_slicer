@@ -341,6 +341,7 @@ def generate_slice_data(
         detail_paths = generator.get_detail_paths(
             slice_index=result.index,
             frame=frame,
+            mirror=result.half == SliceHalf.RIGHT,
             save_path=detail_save_path,
         )
 
